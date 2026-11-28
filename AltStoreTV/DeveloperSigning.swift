@@ -1,4 +1,5 @@
 import AltSign
+import CryptoKit
 import Foundation
 import Security
 import ZIPFoundation
@@ -10,6 +11,7 @@ struct DeveloperSigning: Codable {
     let profiles: [Data]
     let provisioningKey: AppleProvisioningKey?
     let bundleIdentifiers: [String: String]?
+    let bundleIdentifierPrefix: String?
 
     static var altStoreExpiration: Date? { installedProfile(in: .main)?.expirationDate }
 
@@ -33,6 +35,11 @@ struct DeveloperSigning: Codable {
                 throw DeveloperSigningError.invalidBundleIdentifierMapping
             }
         }
+        if let prefix = configuration.bundleIdentifierPrefix {
+            guard IPAPackage.isBundleIdentifier(prefix), configuration.provisioningKey != nil else {
+                throw DeveloperSigningError.invalidBundleIdentifierMapping
+            }
+        }
         let certificate = try configuration.signingCertificate()
         if let key = configuration.provisioningKey {
             _ = try key.authorization()
@@ -41,6 +48,13 @@ struct DeveloperSigning: Codable {
         }
         try DeviceKeychain.save(configuration, account: .signing)
         try FileManager.default.removeItem(at: url)
+    }
+
+    func automaticBundleIdentifier(for original: String) -> String? {
+        guard let prefix = bundleIdentifierPrefix, IPAPackage.isBundleIdentifier(original) else { return nil }
+        let suffix = SHA256.hash(data: Data(original.lowercased().utf8)).prefix(12)
+            .map { String(format: "%02x", $0) }.joined()
+        return "\(prefix).app-\(suffix)"
     }
 
     func sign(
@@ -67,9 +81,12 @@ struct DeveloperSigning: Codable {
         if let identifiers = replacingBundleIdentifier {
             try IPAPackage.remapBundleIdentifiers(at: appURL, from: identifiers.original, to: identifiers.installed)
         }
+        let registerBundleIdentifiers = renewProfiles && replacingBundleIdentifier.map {
+            automaticBundleIdentifier(for: $0.original) == $0.installed
+        } == true
         let expiration = try await signApp(
             at: appURL, certificate: certificate, importedProfiles: importedProfiles,
-            remappedBundleIdentifier: replacingBundleIdentifier != nil
+            remappedBundleIdentifier: replacingBundleIdentifier != nil, registerBundleIdentifiers: registerBundleIdentifiers
         )
         return (try Self.package(payload, in: directory), expiration)
     }
@@ -98,7 +115,8 @@ struct DeveloperSigning: Codable {
 
     private func signApp(
         at appURL: URL, certificate: ALTCertificate, importedProfiles: [String: ALTProvisioningProfile]? = nil,
-        replacing installedProfile: ALTProvisioningProfile? = nil, remappedBundleIdentifier: Bool = false
+        replacing installedProfile: ALTProvisioningProfile? = nil, remappedBundleIdentifier: Bool = false,
+        registerBundleIdentifiers: Bool = false
     ) async throws -> Date {
         guard let app = ALTApplication(fileURL: appURL) else { throw CatalogInstallError.invalidIPA }
         let applications = [app] + Array(app.appExtensions)
@@ -126,7 +144,8 @@ struct DeveloperSigning: Codable {
                 throw DeveloperSigningError.invalidCertificate
             }
             let profileData = try await AppleProvisioning(key: provisioningKey).profiles(
-                for: bundleIDs, deviceIdentifier: deviceIdentifier, certificateSerial: certificate.serialNumber, certificate: der
+                for: bundleIDs, deviceIdentifier: deviceIdentifier, certificateSerial: certificate.serialNumber,
+                certificate: der, registerMissingBundleIdentifiers: registerBundleIdentifiers
             )
             profileLookup = try authorizedProfiles(profileData, for: certificate)
         }

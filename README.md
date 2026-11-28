@@ -121,11 +121,15 @@ If the catalog app's bundle ID belongs to another developer, register an alterna
 
 Choose **Sign and Install** or **Renew Profile and Install**. AltStore checks the IPA against the source's original bundle ID before signing, then records the installed ID for subsequent installs and refreshes. Configure the alternate ID before the first install. Apps with explicit App Groups or Keychain groups need their original identifiers in this workflow.
 
+You can also add `--bundle-prefix "com.yourteam.altstore"` at setup and use a team key with permission to register bundle IDs. When you choose **Renew Profile and Install** for a new app, AltStore generates a stable identifier under the prefix and registers it and its extension IDs with Apple as needed. An explicit `--bundle-id` takes precedence. This option covers apps that can use default capabilities. [Register a bundle identifier](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-bundleids)
+
 ### Renew AltStore itself
 
 Before AltStore's own profile expires, open **My Apps** and select **Refresh** on the **AltStore** row. Use a certificate and team key from the Apple Developer team that signed the initial install. AltStore makes a temporary copy of its installed app, requests a new profile with the same application identifier, and reinstalls the signed copy through LocalDevVPN when Apple provides a later expiration date. This uses the existing on-device copy, so there is no AltStore source URL to set up.
 
 With the helper computer off, reopen AltStore from the Home Screen after it refreshes. Confirm it displays the later expiration date in **My Apps** and that the saved pairing, signing identity, and sources still appear.
+
+Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevVPN provides the connection for installation. If AltStore's own profile has expired, reinstall AltStore with a valid development profile before refreshing the other apps.
 
 ## Licensing
 

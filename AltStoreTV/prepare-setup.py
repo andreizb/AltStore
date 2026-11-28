@@ -35,12 +35,18 @@ def pairing_setup(record_path, port):
     return {"record": record_bytes, "port": port}
 
 
+def bundle_identifier(value):
+    pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    if not re.fullmatch(pattern, value):
+        raise argparse.ArgumentTypeError("Use a dot-separated bundle identifier.")
+    return value
+
+
 def bundle_identifier_pair(value):
     original, separator, installed = value.partition("=")
-    pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
-    if not separator or not all(re.fullmatch(pattern, identifier) for identifier in (original, installed)):
-        raise argparse.ArgumentTypeError("Use ORIGINAL=REGISTERED for two valid bundle identifiers.")
-    return original, installed
+    if not separator:
+        raise argparse.ArgumentTypeError("Use ORIGINAL=REGISTERED for two bundle identifiers.")
+    return bundle_identifier(original), bundle_identifier(installed)
 
 
 def signing_setup(args):
@@ -57,6 +63,8 @@ def signing_setup(args):
         }
     if args.bundle_id:
         signing["bundleIdentifiers"] = dict(args.bundle_id)
+    if args.bundle_prefix:
+        signing["bundleIdentifierPrefix"] = args.bundle_prefix
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
@@ -100,6 +108,8 @@ def main():
     parser.add_argument("--profile", action="append", default=[], type=Path, help="A tvOS development profile, repeat for each app or extension")
     parser.add_argument("--bundle-id", action="append", default=[], type=bundle_identifier_pair,
                         metavar="ORIGINAL=REGISTERED", help="An alternate registered bundle identifier for a catalog app")
+    parser.add_argument("--bundle-prefix", type=bundle_identifier,
+                        help="Register new bundle identifiers under this prefix using the team key")
     parser.add_argument("--team-key", type=Path, help="Optional App Store Connect team .p8 key for renewal")
     parser.add_argument("--issuer-id", help="App Store Connect team API issuer ID")
     parser.add_argument("--key-id", help="App Store Connect team API key ID")
@@ -110,6 +120,8 @@ def main():
     team_fields = (args.team_key, args.issuer_id, args.key_id)
     if any(team_fields) and not all(team_fields):
         parser.error("Provide --team-key, --issuer-id, and --key-id together.")
+    if args.bundle_prefix and not args.team_key:
+        parser.error("--bundle-prefix requires an App Store Connect team key.")
     if not args.certificate and (args.device_id or args.profile or args.team_key or args.bundle_id):
         parser.error("Signing options require --certificate.")
     if args.certificate and (not args.device_id or not (args.profile or args.team_key)):

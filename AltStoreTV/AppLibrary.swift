@@ -57,7 +57,9 @@ final class AppLibrary: ObservableObject {
             signing = identity
         }
         let previous = apps.first { $0.id == bundleIdentifier }
-        let installedIdentifier = previous?.installedBundleIdentifier ?? signing?.bundleIdentifiers?[bundleIdentifier] ?? bundleIdentifier
+        let automaticIdentifier = method == .renew ? signing?.automaticBundleIdentifier(for: bundleIdentifier) : nil
+        let installedIdentifier = previous?.installedBundleIdentifier ?? signing?.bundleIdentifiers?[bundleIdentifier] ??
+            automaticIdentifier ?? bundleIdentifier
         if signing == nil, installedIdentifier != bundleIdentifier {
             throw CatalogInstallError.remappingRequiresSigning
         }

@@ -50,7 +50,10 @@ struct AppleProvisioning {
         self.session = session ?? Self.appleSession
     }
 
-    func profiles(for bundleIdentifiers: [String], deviceIdentifier: String, certificateSerial: String, certificate: Data) async throws -> [Data] {
+    func profiles(
+        for bundleIdentifiers: [String], deviceIdentifier: String, certificateSerial: String,
+        certificate: Data, registerMissingBundleIdentifiers: Bool = false
+    ) async throws -> [Data] {
         let devices: List<Device> = try await request("devices", filters: [
             "filter[udid]": deviceIdentifier, "fields[devices]": "deviceClass,status,udid"
         ])
@@ -70,14 +73,7 @@ struct AppleProvisioning {
 
         var appIDs: [String] = []
         for identifier in bundleIdentifiers {
-            let bundles: List<BundleID> = try await request("bundleIds", filters: [
-                "filter[identifier]": identifier, "fields[bundleIds]": "identifier"
-            ])
-            let matching = bundles.data.filter { $0.attributes.identifier == identifier }
-            guard matching.count == 1, let bundle = matching.first else {
-                throw AppleProvisioningError.bundleUnavailable(identifier)
-            }
-            appIDs.append(bundle.id)
+            appIDs.append(try await appID(for: identifier, registerIfMissing: registerMissingBundleIdentifiers))
         }
 
         var profiles: [Data] = []
@@ -85,6 +81,29 @@ struct AppleProvisioning {
             profiles.append(try await profile(bundle: id, certificate: signingCertificate.id, device: device.id))
         }
         return profiles
+    }
+
+    private func appID(for identifier: String, registerIfMissing: Bool) async throws -> String {
+        let filters = ["filter[identifier]": identifier, "fields[bundleIds]": "identifier"]
+        let listing: List<BundleID> = try await request("bundleIds", filters: filters)
+        let matches = listing.data.filter { $0.attributes.identifier == identifier }
+        if matches.count == 1, let bundle = matches.first { return bundle.id }
+        guard matches.isEmpty, registerIfMissing else { throw AppleProvisioningError.bundleUnavailable(identifier) }
+
+        let suffix = SHA256.hash(data: Data(identifier.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+        let body = ["data": ["type": "bundleIds", "attributes": [
+            "identifier": identifier, "name": "AltStore TV \(suffix)", "platform": "UNIVERSAL"
+        ]] as [String: Any]]
+        do {
+            let created: Single<BundleID> = try await request("bundleIds", body: body)
+            guard created.data.attributes.identifier == identifier else { throw AppleProvisioningError.invalidResponse }
+            return created.data.id
+        } catch AppleProvisioningError.httpStatus(409) {
+            let refreshed: List<BundleID> = try await request("bundleIds", filters: filters)
+            let matching = refreshed.data.filter { $0.attributes.identifier == identifier }
+            guard matching.count == 1, let bundle = matching.first else { throw AppleProvisioningError.bundleUnavailable(identifier) }
+            return bundle.id
+        }
     }
 
     private func profile(bundle: String, certificate: String, device: String) async throws -> Data {
