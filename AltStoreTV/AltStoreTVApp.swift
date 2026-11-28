@@ -156,12 +156,13 @@ private struct PairingSettingsView: View {
             }
             let candidate = request.configuration
             do {
-                try await DeviceInstaller(pairingRecord: candidate.record, pairingPort: candidate.port).verifyPairing()
+                let verifiedPort = try await DeviceInstaller(pairingRecord: candidate.record, pairingPort: candidate.port).verifyPairing()
                 try Task.checkCancellation()
                 guard pendingPairing?.id == request.id else { return }
-                try PairingKeychain.save(candidate)
-                savedPairing = candidate
-                port = String(candidate.port)
+                let verified = try PairingConfiguration(record: candidate.record, port: verifiedPort)
+                try PairingKeychain.save(verified)
+                savedPairing = verified
+                port = String(verified.port)
                 record = ""
                 if let file = request.file, let data = try? Data(contentsOf: file),
                    (try? PropertyListDecoder().decode(PairingConfiguration.self, from: data)) == candidate {

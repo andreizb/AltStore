@@ -15,10 +15,17 @@ diff --git a/ffi/src/tunnel_provider.rs b/ffi/src/tunnel_provider.rs
 @@ -319,2 +319,1 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
      let rpf = unsafe { &mut (*pairing_file).0 };
 -    let ctx = PinCtx(pin_context);
-@@ -329,3 +328,4 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+@@ -329,5 +328,9 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
          let mut rpc = RemotePairingClient::new(conn, &host);
 -        rpc.connect(rpf, async || get_pin(pin_callback, &ctx))
 -            .await?;
+-
+-        finish_tunnel(&mut rpc, socket_addr).await
 +        // On-device installs may only use the record approved during setup.
-+        rpc.attempt_pair_verify().await?;
-+        rpc.validate_pairing(rpf).await?;
++        tokio::time::timeout(std::time::Duration::from_secs(20), async {
++            rpc.attempt_pair_verify().await?;
++            rpc.validate_pairing(rpf).await?;
++            finish_tunnel(&mut rpc, socket_addr).await
++        })
++        .await
++        .map_err(|_| IdeviceError::Timeout)?

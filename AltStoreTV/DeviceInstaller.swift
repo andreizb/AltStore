@@ -16,28 +16,39 @@ struct DeviceInstaller: Sendable {
     let pairingPort: UInt16
 
     func installSignedIPA(at fileURL: URL) async throws {
-        do {
-            try await perform {
-                try install(fileURL, port: pairingPort)
+        try await withPairingPort { port in
+            try install(fileURL, port: port)
+        }
+    }
+
+    func verifyPairing() async throws -> UInt16 {
+        try await withPairingPort { port in
+            try withDevice(port: port) { _, handshake in
+                for service in InstallationService.allCases {
+                    var available = false
+                    try Self.check(rsd_service_available(handshake, service.rawValue, &available))
+                    guard available else { throw DeviceInstallError.missingService(service) }
+                }
             }
+            return port
+        }
+    }
+
+    private func withPairingPort<Value: Sendable>(
+        _ operation: @escaping @Sendable (UInt16) throws -> Value
+    ) async throws -> Value {
+        do {
+            return try await perform { try operation(pairingPort) }
         } catch let error as DeviceInstallError {
             guard case .connectionFailed = error,
                   let port = await PairingPortDiscovery.localPort(excluding: pairingPort) else { throw error }
-            try await perform {
-                try install(fileURL, port: port)
-            }
+            return try await perform { try operation(port) }
         }
     }
 
-    func verifyPairing() async throws {
-        try await perform {
-            try withDevice(port: pairingPort) { _, _ in }
-        }
-    }
-
-    private func perform(_ operation: @escaping @Sendable () throws -> Void) async throws {
+    private func perform<Value: Sendable>(_ operation: @escaping @Sendable () throws -> Value) async throws -> Value {
         try Task.checkCancellation()
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+        return try await withCheckedThrowingContinuation { continuation in
             Self.queue.async {
                 continuation.resume(with: Result(catching: operation))
             }
@@ -144,10 +155,16 @@ struct DeviceInstaller: Sendable {
     }
 }
 
+private enum InstallationService: String, CaseIterable {
+    case fileTransfer = "com.apple.afc.shim.remote"
+    case installation = "com.apple.mobile.installation_proxy.shim.remote"
+}
+
 private enum DeviceInstallError: LocalizedError {
     case invalidPackage
     case invalidPairing
     case unavailable
+    case missingService(InstallationService)
     case connectionFailed(Int32, Int32)
     case serviceFailed(Int32, Int32)
 
@@ -159,6 +176,10 @@ private enum DeviceInstallError: LocalizedError {
             return NSLocalizedString("Set up Apple TV pairing before installing apps.", comment: "Missing TV pairing")
         case .unavailable:
             return NSLocalizedString("The Apple TV installation service is unavailable.", comment: "Device service error")
+        case .missingService(.fileTransfer):
+            return NSLocalizedString("Pairing connected, but this Apple TV did not advertise its file transfer service.", comment: "Pairing setup check")
+        case .missingService(.installation):
+            return NSLocalizedString("Pairing connected, but this Apple TV did not advertise its app installation service.", comment: "Pairing setup check")
         case .connectionFailed(let code, let subcode):
             let format = NSLocalizedString("Could not connect to the paired Apple TV (%d, %d).", comment: "Device connection error")
             return String(format: format, code, subcode)
