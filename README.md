@@ -65,12 +65,13 @@ AltStore and AltServer are both fairly straightforward to compile and run if you
 
 The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDevVPN, and signs apps with imported development credentials. App Store Connect team keys can request new development profiles. Classic's Apple Account sign-in is still in development. This workflow still needs verification on Apple TV hardware.
 
-1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport.
+1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport and signing libraries.
 
    ```sh
    git submodule update --init --recursive
    rustup target add aarch64-apple-tvos aarch64-apple-tvos-sim
    bash AltStoreTV/build-idevice.sh
+   bash AltStoreTV/build-signing.sh
    ```
 
 2. Open `AltStore.xcworkspace`, select the `AltStoreTV` scheme, and run it on your Apple TV using your Apple Developer team. In the target's Signing & Capabilities settings, choose a bundle identifier registered to your team. Keep that identifier for future installs of AltStore.

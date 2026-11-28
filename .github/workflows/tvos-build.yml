@@ -18,16 +18,23 @@ jobs:
           persist-credentials: false
       - name: Install Rust targets
         run: rustup target add --toolchain stable aarch64-apple-tvos aarch64-apple-tvos-sim
-      - name: Build the device transport library
+      - name: Build the device transport and signing libraries
         env:
           RUSTUP_TOOLCHAIN: stable
-        run: bash AltStoreTV/build-idevice.sh
+        run: |
+          bash AltStoreTV/build-idevice.sh
+          bash AltStoreTV/build-signing.sh
       - name: Build AltStore for Apple TV and the simulator
         run: |
           for destination in 'generic/platform=tvOS' 'generic/platform=tvOS Simulator'; do
             xcodebuild -workspace AltStore.xcworkspace -scheme AltStoreTV \
               -destination "$destination" \
               -derivedDataPath build/AltStoreTV CODE_SIGNING_ALLOWED=NO build
+          done
+          for sdk in appletvos appletvsimulator; do
+            frameworks="build/AltStoreTV/Build/Products/Debug-$sdk/AltStoreTV.app/Frameworks"
+            test -f "$frameworks/OpenSSL.framework/OpenSSL"
+            test -f "$frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
           done
       - name: Build the on-device refresh test IPA
         run: |

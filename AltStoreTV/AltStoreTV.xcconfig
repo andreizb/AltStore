@@ -8,6 +8,7 @@ SWIFT_INCLUDE_PATHS[sdk=appletvos*] = $(inherited) "$(SRCROOT)/build/idevice-tvo
 SWIFT_INCLUDE_PATHS[sdk=appletvsimulator*] = $(inherited) "$(SRCROOT)/build/idevice-tvos/IDevice.xcframework/tvos-arm64-simulator/Headers"
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = Apple Development
 GENERATE_INFOPLIST_FILE = YES
 INFOPLIST_FILE = AltStoreTV/Info.plist
 INFOPLIST_KEY_CFBundleDisplayName = AltStore

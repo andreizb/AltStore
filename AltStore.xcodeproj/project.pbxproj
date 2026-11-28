@@ -17,8 +17,10 @@
 		F42A17C10000000000000018 /* CatalogInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000019 /* CatalogInstaller.swift */; };
 		F42A17C1000000000000001A /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C1000000000000001B /* ZIPFoundation */; };
 		F42A17C1000000000000001D /* DeveloperSigning.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000001E /* DeveloperSigning.swift */; };
-		F42A17C1000000000000001F /* AltSign-Dynamic in Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C10000000000000020 /* AltSign-Dynamic */; };
-		F42A17C10000000000000021 /* AltSign-Dynamic in Embed Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C10000000000000020 /* AltSign-Dynamic */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		F42A17C1000000000000001F /* AltStoreTVSigning.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */; };
+		F42A17C10000000000000021 /* OpenSSL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = BF088D322501A4FF008082D9 /* OpenSSL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		F42A17C1000000000000002D /* OpenSSL.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = BF088D322501A4FF008082D9 /* OpenSSL.xcframework */; };
+		F42A17C1000000000000002E /* AltStoreTVSigning.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F42A17C10000000000000023 /* AppleProvisioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000024 /* AppleProvisioning.swift */; };
 		F42A17C10000000000000025 /* AppLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000026 /* AppLibrary.swift */; };
 		F42A17C10000000000000027 /* MyAppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000028 /* MyAppsView.swift */; };
@@ -780,7 +782,8 @@
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				F42A17C10000000000000021 /* AltSign-Dynamic in Embed Frameworks */,
+				F42A17C10000000000000021 /* OpenSSL.xcframework in Embed Frameworks */,
+				F42A17C1000000000000002E /* AltStoreTVSigning.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -899,6 +902,7 @@
 		F42A17C10000000000000028 /* MyAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyAppsView.swift; sourceTree = "<group>"; };
 		F42A17C1000000000000002A /* PairingPortDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPortDiscovery.swift; sourceTree = "<group>"; };
 		F42A17C1000000000000002B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = AltStoreTVSigning.xcframework; path = build/signing-tvos/AltStoreTVSigning.xcframework; sourceTree = SOURCE_ROOT; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
 		11611D46F8A7C8B928E8156B /* Pods-AltServer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.debug.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.debug.xcconfig"; sourceTree = "<group>"; };
 		589BA531D903B28F292063E5 /* Pods-AltServer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.release.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.release.xcconfig"; sourceTree = "<group>"; };
@@ -1408,7 +1412,8 @@
 			files = (
 				F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */,
 				F42A17C1000000000000001A /* ZIPFoundation in Frameworks */,
-				F42A17C1000000000000001F /* AltSign-Dynamic in Frameworks */,
+				F42A17C1000000000000001F /* AltStoreTVSigning.xcframework in Frameworks */,
+				F42A17C1000000000000002D /* OpenSSL.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1536,6 +1541,7 @@
 				F42A17C10000000000000028 /* MyAppsView.swift */,
 				F42A17C1000000000000002A /* PairingPortDiscovery.swift */,
 				F42A17C1000000000000002B /* Info.plist */,
+				F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */,
 			);
 			path = AltStoreTV;
 			sourceTree = "<group>";
@@ -2810,7 +2816,6 @@
 			name = AltStoreTV;
 			packageProductDependencies = (
 				F42A17C1000000000000001B /* ZIPFoundation */,
-				F42A17C10000000000000020 /* AltSign-Dynamic */,
 			);
 			productName = AltStoreTV;
 			productReference = F42A17C10000000000000005 /* AltStoreTV.app */;
@@ -5091,10 +5096,6 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		F42A17C10000000000000020 /* AltSign-Dynamic */ = {
-			isa = XCSwiftPackageProductDependency;
-			productName = "AltSign-Dynamic";
-		};
 		F42A17C1000000000000001B /* ZIPFoundation */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = F42A17C1000000000000001C /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
