@@ -10,6 +10,12 @@ final class PairingPortDiscovery: NSObject {
     private let addresses = localAddresses()
     private let excludedPort: UInt16?
 
+    static var hasLocalDevVPNInterface: Bool {
+        var address = in_addr()
+        guard inet_pton(AF_INET, "10.7.1.1", &address) == 1 else { return false }
+        return withUnsafeBytes(of: address) { localAddresses(tunnelInterfacesOnly: true).contains(Data($0)) }
+    }
+
     private init(excludedPort: UInt16?) {
         self.excludedPort = excludedPort
     }
@@ -76,7 +82,7 @@ extension PairingPortDiscovery: @preconcurrency NetServiceBrowserDelegate, @prec
     }
 }
 
-private func localAddresses() -> Set<Data> {
+private func localAddresses(tunnelInterfacesOnly: Bool = false) -> Set<Data> {
     var list: UnsafeMutablePointer<ifaddrs>?
     guard getifaddrs(&list) == 0, let list else { return [] }
     defer { freeifaddrs(list) }
@@ -84,11 +90,14 @@ private func localAddresses() -> Set<Data> {
     var addresses = Set<Data>()
     var entry: UnsafeMutablePointer<ifaddrs>? = list
     while let current = entry {
+        entry = current.pointee.ifa_next
+        if tunnelInterfacesOnly {
+            guard let name = current.pointee.ifa_name, String(cString: name).hasPrefix("utun") else { continue }
+        }
         if let addr = current.pointee.ifa_addr,
            let address = addressBytes(Data(bytes: addr, count: Int(addr.pointee.sa_len))) {
             addresses.insert(address)
         }
-        entry = current.pointee.ifa_next
     }
     return addresses
 }

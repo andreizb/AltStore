@@ -3,18 +3,30 @@ import Foundation
 import FoundationNetworking
 #endif
 
-struct SourceCatalog: Decodable {
+struct SourceCatalog: Decodable, Sendable {
     let name: String
     let apps: [App]
+    let subtitle: String?
+    let description: String?
+    let iconURL: URL?
+    let headerURL: URL?
+    let featuredApps: [String]
+    let news: [NewsItem]
 
     private enum CodingKeys: String, CodingKey {
-        case name, apps
+        case name, apps, subtitle, description, iconURL, headerURL, featuredApps, news
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
         apps = try container.decodeIfPresent([App].self, forKey: .apps) ?? []
+        subtitle = try? container.decode(String.self, forKey: .subtitle)
+        description = try? container.decode(String.self, forKey: .description)
+        iconURL = try? container.decode(URL.self, forKey: .iconURL)
+        headerURL = try? container.decode(URL.self, forKey: .headerURL)
+        featuredApps = (try? container.decode([String].self, forKey: .featuredApps)) ?? []
+        news = (try? container.decode([NewsItem].self, forKey: .news)) ?? []
     }
 
     static func fetch(from url: URL, session: URLSession = .shared) async throws -> SourceCatalog {
@@ -48,17 +60,22 @@ struct SourceCatalog: Decodable {
         return components.url
     }
 
-    struct App: Decodable {
+    struct App: Decodable, Sendable {
         let name: String
         let bundleIdentifier: String
         let developerName: String?
         let localizedDescription: String?
         let iconURL: URL?
         let versions: [Version]
+        let subtitle: String?
+        let category: String?
+        let screenshots: [URL]
+        let permissions: Permissions?
 
         private enum CodingKeys: String, CodingKey {
             case name, bundleIdentifier, developerName, localizedDescription, iconURL, versions
-            case version, downloadURL, sha256
+            case subtitle, category, screenshots, screenshotURLs, appPermissions
+            case version, downloadURL, sha256, versionDate, versionDescription
         }
 
         init(from decoder: Decoder) throws {
@@ -68,23 +85,165 @@ struct SourceCatalog: Decodable {
             developerName = try container.decodeIfPresent(String.self, forKey: .developerName)
             localizedDescription = try container.decodeIfPresent(String.self, forKey: .localizedDescription)
             iconURL = try container.decodeIfPresent(URL.self, forKey: .iconURL)
+            subtitle = try? container.decode(String.self, forKey: .subtitle)
+            category = try? container.decode(String.self, forKey: .category)
+            screenshots = (try? container.decode(ScreenshotList.self, forKey: .screenshots))?.urls ??
+                (try? container.decode([URL].self, forKey: .screenshotURLs)) ?? []
+            permissions = try? container.decode(Permissions.self, forKey: .appPermissions)
 
             if let releases = try container.decodeIfPresent([Version].self, forKey: .versions) {
                 versions = releases
             } else if let number = try container.decodeIfPresent(String.self, forKey: .version) {
                 let downloadURL = try container.decodeIfPresent(URL.self, forKey: .downloadURL)
                 let sha256 = try container.decodeIfPresent(String.self, forKey: .sha256)
-                versions = [Version(version: number, downloadURL: downloadURL, sha256: sha256)]
+                versions = [Version(version: number, downloadURL: downloadURL, sha256: sha256,
+                                    date: container.catalogDate(forKey: .versionDate),
+                                    notes: try? container.decode(String.self, forKey: .versionDescription))]
             } else {
                 versions = []
             }
         }
+
+        func matches(_ query: String) -> Bool {
+            let fields = [name, subtitle, developerName, bundleIdentifier].compactMap { $0 }
+            return query.split(whereSeparator: \.isWhitespace).allSatisfy { term in
+                fields.contains { $0.localizedStandardContains(String(term)) }
+            }
+        }
     }
 
-    struct Version: Codable {
+    struct Version: Codable, Sendable {
         let version: String
         let downloadURL: URL?
         let sha256: String?
+        let date: Date?
+        let notes: String?
+        let buildVersion: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case version, downloadURL, sha256, date, buildVersion
+            case notes = "localizedDescription"
+        }
+
+        init(version: String, downloadURL: URL?, sha256: String?, date: Date? = nil, notes: String? = nil, buildVersion: String? = nil) {
+            self.version = version
+            self.downloadURL = downloadURL
+            self.sha256 = sha256
+            self.date = date
+            self.notes = notes
+            self.buildVersion = buildVersion
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(version: try values.decode(String.self, forKey: .version),
+                      downloadURL: try values.decodeIfPresent(URL.self, forKey: .downloadURL),
+                      sha256: try values.decodeIfPresent(String.self, forKey: .sha256),
+                      date: values.catalogDate(forKey: .date), notes: try? values.decode(String.self, forKey: .notes),
+                      buildVersion: try? values.decode(String.self, forKey: .buildVersion))
+        }
+
+        func isNewer(than installed: Version) -> Bool {
+            let order = version.compare(installed.version, options: .numeric)
+            if order != .orderedSame { return order == .orderedDescending }
+            guard let buildVersion, let oldBuild = installed.buildVersion else { return false }
+            return buildVersion.compare(oldBuild, options: .numeric) == .orderedDescending
+        }
+    }
+
+    struct NewsItem: Decodable, Sendable {
+        let title: String
+        let caption: String?
+        let date: Date?
+        let imageURL: URL?
+        let appID: String?
+        let url: URL?
+
+        private enum CodingKeys: String, CodingKey { case title, caption, date, imageURL, appID, url }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            title = try values.decode(String.self, forKey: .title)
+            caption = try? values.decode(String.self, forKey: .caption)
+            date = values.catalogDate(forKey: .date)
+            imageURL = try? values.decode(URL.self, forKey: .imageURL)
+            appID = try? values.decode(String.self, forKey: .appID)
+            url = try? values.decode(URL.self, forKey: .url)
+        }
+    }
+
+    struct Permissions: Decodable, Sendable {
+        let entitlements: [String]
+        let privacy: [String: String]
+
+        private enum CodingKeys: String, CodingKey { case entitlements, privacy }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            if let names = try? values.decode([String].self, forKey: .entitlements) {
+                entitlements = names.sorted()
+            } else if let legacy = try? values.decode([[String: String]].self, forKey: .entitlements) {
+                entitlements = legacy.compactMap { $0["name"] }.sorted()
+            } else {
+                let entries = try? values.nestedContainer(keyedBy: MetadataKey.self, forKey: .entitlements)
+                entitlements = entries?.allKeys.map(\.stringValue).sorted() ?? []
+            }
+            if let usage = try? values.decode([String: String].self, forKey: .privacy) {
+                privacy = usage
+            } else {
+                let legacy = (try? values.decode([[String: String]].self, forKey: .privacy)) ?? []
+                privacy = legacy.reduce(into: [:]) { result, entry in
+                    if let key = entry["name"] { result[key] = entry["usageDescription"] ?? "" }
+                }
+            }
+        }
+    }
+
+    private struct MetadataKey: CodingKey {
+        let stringValue: String
+        var intValue: Int? { nil }
+        init(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    private struct ScreenshotList: Decodable {
+        let urls: [URL]
+
+        init(from decoder: Decoder) throws {
+            if let groups = try? decoder.container(keyedBy: MetadataKey.self) {
+                urls = ["tvOS", "tvos", "appleTV", "iphone", "ipad"].compactMap { name in
+                    try? groups.decode([Screenshot].self, forKey: MetadataKey(stringValue: name))
+                }.flatMap { $0.map(\.url) }
+            } else {
+                urls = try decoder.singleValueContainer().decode([Screenshot].self).map(\.url)
+            }
+        }
+    }
+
+    private struct Screenshot: Decodable {
+        let url: URL
+
+        private enum CodingKeys: String, CodingKey { case imageURL }
+
+        init(from decoder: Decoder) throws {
+            if let link = try? decoder.singleValueContainer().decode(URL.self) {
+                url = link
+            } else {
+                url = try decoder.container(keyedBy: CodingKeys.self).decode(URL.self, forKey: .imageURL)
+            }
+        }
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func catalogDate(forKey key: Key) -> Date? {
+        if let string = try? decode(String.self, forKey: key) {
+            let formatter = ISO8601DateFormatter()
+            if let date = formatter.date(from: string) { return date }
+            formatter.formatOptions.insert(.withFractionalSeconds)
+            return formatter.date(from: string)
+        }
+        return try? decode(Date.self, forKey: key)
     }
 }
 

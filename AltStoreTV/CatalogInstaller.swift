@@ -1,12 +1,29 @@
 import Foundation
 
 enum CatalogInstaller {
+    struct Download {
+        let archive: URL
+        let directory: URL
+    }
+
     static func install(
         _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
         pairing: PairingConfiguration,
-        signing: DeveloperSigning?, renewProfiles: Bool
+        signing: DeveloperSigning?, renewProfiles: Bool, download: Download? = nil
     ) async throws -> Date? {
-        guard let source = version.downloadURL, accepts(source) else {
+        if let download {
+            return try await install(download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
+                                     sha256: version.sha256, pairing: pairing, signing: signing, renewProfiles: renewProfiles)
+        }
+        guard let source = version.downloadURL else { throw CatalogInstallError.invalidDownloadURL }
+        return try await withDownload(from: source) { download in
+            try await install(download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
+                              sha256: version.sha256, pairing: pairing, signing: signing, renewProfiles: renewProfiles)
+        }
+    }
+
+    static func withDownload<Value>(from source: URL, _ use: (Download) async throws -> Value) async throws -> Value {
+        guard accepts(source) else {
             throw CatalogInstallError.invalidDownloadURL
         }
 
@@ -23,22 +40,29 @@ enum CatalogInstaller {
         defer { try? fileManager.removeItem(at: directory) }
         let archive = directory.appendingPathComponent("Original.ipa")
         try fileManager.moveItem(at: download, to: archive)
+        return try await use(Download(archive: archive, directory: directory))
+    }
 
+    private static func install(
+        _ download: Download, bundleIdentifier: String, installedAs installedIdentifier: String, sha256: String?,
+        pairing: PairingConfiguration, signing: DeveloperSigning?, renewProfiles: Bool
+    ) async throws -> Date? {
+        let archive = download.archive
         let signedArchive: URL
         let expiration: Date?
         if let signing {
-            let input = try IPAPackage.inspect(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+            let input = try IPAPackage.inspect(at: archive, bundleIdentifier: bundleIdentifier, sha256: sha256)
             try Task.checkCancellation()
             let replacement = installedIdentifier == bundleIdentifier ? nil : (original: bundleIdentifier, installed: installedIdentifier)
             let signed = try await signing.sign(
-                archive: archive, appPath: input.appPath, in: directory, renewProfiles: renewProfiles,
+                archive: archive, appPath: input.appPath, in: download.directory, renewProfiles: renewProfiles,
                 replacingBundleIdentifier: replacement
             )
             signedArchive = signed.archive
             expiration = signed.expires
             try IPAPackage.verifySignedTVPackage(at: signedArchive, bundleIdentifier: installedIdentifier, sha256: nil)
         } else {
-            try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+            try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: sha256)
             signedArchive = archive
             expiration = nil
         }
@@ -73,7 +97,7 @@ enum CatalogInstallError: LocalizedError {
         case .busy:
             return NSLocalizedString("Wait for the current installation or refresh to finish.", comment: "Another app operation is running")
         case .missingPairing:
-            return NSLocalizedString("Verify your pairing in Setup before installing apps.", comment: "Install needs pairing")
+            return NSLocalizedString("Verify your pairing in Settings before installing apps.", comment: "Install needs pairing")
         case .invalidDownloadURL:
             return NSLocalizedString("This version needs an HTTPS download URL.", comment: "Invalid IPA download URL")
         case .downloadFailed:

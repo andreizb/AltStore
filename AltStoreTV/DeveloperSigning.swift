@@ -409,7 +409,7 @@ enum DeveloperSigningError: LocalizedError {
         case .unsupportedEntitlements:
             return NSLocalizedString("This app contains entitlements that cannot be signed.", comment: "Unsupported entitlements")
         case .missingIdentity:
-            return NSLocalizedString("Import a development signing identity in Setup first.", comment: "Missing signing identity")
+            return NSLocalizedString("Import a development signing identity in Settings first.", comment: "Missing signing identity")
         case .signingFailed:
             return NSLocalizedString("AltStore could not sign this app.", comment: "Signing process failed")
         case .missingAltStoreProfile:

@@ -14,6 +14,7 @@ struct InstalledApp: Codable, Identifiable {
     let version: SourceCatalog.Version
     let method: InstallationMethod
     let expiration: Date?
+    var sourceURL: URL? = nil
 
     var id: String { bundleIdentifier }
     var installedBundleIdentifier: String { signedBundleIdentifier ?? bundleIdentifier }
@@ -27,6 +28,7 @@ final class AppLibrary: ObservableObject {
     }
 
     private static let storageKey = "installedApps"
+    private static let automaticRefreshWindow: TimeInterval = 48 * 60 * 60
 
     @Published private(set) var apps: [InstalledApp]
     @Published private(set) var isBusy = false
@@ -44,11 +46,32 @@ final class AppLibrary: ObservableObject {
     }
 
     func install(
-        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod
+        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod, sourceURL: URL? = nil
     ) async throws -> InstalledApp {
         guard !isBusy else { throw CatalogInstallError.busy }
         isBusy = true
         defer { isBusy = false }
+        return try await installWhileBusy(version, bundleIdentifier: bundleIdentifier, name: name, method: method, sourceURL: sourceURL)
+    }
+
+    func sideload(from url: URL, method: InstallationMethod) async throws -> InstalledApp {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        isBusy = true
+        defer { isBusy = false }
+        return try await CatalogInstaller.withDownload(from: url) { download in
+            let app = try IPAPackage.inspect(at: download.archive, sha256: nil)
+            guard IPAPackage.isBundleIdentifier(app.bundleIdentifier) else { throw CatalogInstallError.invalidIPA }
+            let version = SourceCatalog.Version(version: app.version, downloadURL: url,
+                                                sha256: try IPAPackage.checksum(of: download.archive), buildVersion: app.buildVersion)
+            return try await installWhileBusy(version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                                              method: method, sourceURL: nil, download: download)
+        }
+    }
+
+    private func installWhileBusy(
+        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod,
+        sourceURL: URL?, download: CatalogInstaller.Download? = nil
+    ) async throws -> InstalledApp {
         guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
 
         let signing: DeveloperSigning?
@@ -69,7 +92,8 @@ final class AppLibrary: ObservableObject {
         }
         return try await installVersion(
             version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, name: name,
-            method: method, pairing: pairing, signing: signing
+            method: method, pairing: pairing, signing: signing,
+            sourceURL: download == nil ? sourceURL ?? previous?.sourceURL : nil, download: download
         )
     }
 
@@ -90,7 +114,7 @@ final class AppLibrary: ObservableObject {
             do {
                 _ = try await installVersion(
                     app.version, bundleIdentifier: app.bundleIdentifier, installedAs: app.installedBundleIdentifier, name: app.name,
-                    method: .renew, pairing: pairing, signing: signing
+                    method: .renew, pairing: pairing, signing: signing, sourceURL: app.sourceURL
                 )
             } catch {
                 try Task.checkCancellation()
@@ -100,12 +124,47 @@ final class AppLibrary: ObservableObject {
         return (selected.count, failures)
     }
 
+    func remove(_ identifier: String) async throws {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        guard let app = apps.first(where: { $0.id == identifier }) else { return }
+        guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(app.installedBundleIdentifier) != .orderedSame else {
+            throw CatalogInstallError.bundleIdentifierInUse(app.installedBundleIdentifier)
+        }
+        guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
+        isBusy = true
+        activeApp = identifier
+        defer {
+            isBusy = false
+            activeApp = nil
+        }
+        let remaining = apps.filter { $0.id != identifier }
+        let data = try PropertyListEncoder().encode(remaining)
+        try await DeviceInstaller(pairingRecord: pairing.record, pairingPort: pairing.port)
+            .removeApp(bundleIdentifier: app.installedBundleIdentifier)
+        defaults.set(data, forKey: Self.storageKey)
+        apps = remaining
+    }
+
     func refreshAltStore() async throws {
         guard !isBusy else { throw CatalogInstallError.busy }
         isBusy = true
         defer { isBusy = false }
         guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
         try await renewalSigning().refreshAltStore(in: .main, pairing: pairing)
+    }
+
+    func needsAutomaticRefresh() -> Bool {
+        !appsDueForRefresh().isEmpty || needsAltStoreRefresh()
+    }
+
+    func appsDueForRefresh(at date: Date = Date()) -> [String] {
+        let deadline = date.addingTimeInterval(Self.automaticRefreshWindow)
+        return apps.filter { $0.canRefresh && ($0.expiration ?? .distantPast) <= deadline }.map(\.id)
+    }
+
+    func needsAltStoreRefresh(at date: Date = Date()) -> Bool {
+        guard let expiration = DeveloperSigning.altStoreExpiration else { return false }
+        return expiration > date && expiration <= date.addingTimeInterval(Self.automaticRefreshWindow)
     }
 
     func developmentCertificateExpiration(_ action: CertificateAction) async throws -> Date {
@@ -134,7 +193,7 @@ final class AppLibrary: ObservableObject {
     private func installVersion(
         _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
         name: String, method: InstallationMethod,
-        pairing: PairingConfiguration, signing: DeveloperSigning?
+        pairing: PairingConfiguration, signing: DeveloperSigning?, sourceURL: URL?, download: CatalogInstaller.Download? = nil
     ) async throws -> InstalledApp {
         guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(installedIdentifier) != .orderedSame,
               !apps.contains(where: { $0.id != bundleIdentifier &&
@@ -145,11 +204,11 @@ final class AppLibrary: ObservableObject {
         defer { activeApp = nil }
         let expiration = try await CatalogInstaller.install(
             version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, pairing: pairing,
-            signing: signing, renewProfiles: method == .renew
+            signing: signing, renewProfiles: method == .renew, download: download
         )
         let installed = InstalledApp(
             bundleIdentifier: bundleIdentifier, signedBundleIdentifier: installedIdentifier == bundleIdentifier ? nil : installedIdentifier,
-            name: name, version: version, method: method, expiration: expiration
+            name: name, version: version, method: method, expiration: expiration, sourceURL: sourceURL
         )
         var updated = apps
         if let index = updated.firstIndex(where: { $0.id == installed.id }) {

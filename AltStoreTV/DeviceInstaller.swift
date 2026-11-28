@@ -21,6 +21,16 @@ struct DeviceInstaller: Sendable {
         }
     }
 
+    func removeApp(bundleIdentifier: String) async throws {
+        try await withPairingPort { port in
+            try withDevice(port: port) { adapter, handshake in
+                try withInstallationProxy(adapter, handshake) { client in
+                    try Self.check(installation_proxy_uninstall(client, bundleIdentifier, nil))
+                }
+            }
+        }
+    }
+
     func verifyPairing() async throws -> UInt16 {
         try await withPairingPort { port in
             try withDevice(port: port) { _, handshake in
@@ -141,11 +151,17 @@ struct DeviceInstaller: Sendable {
         stagedFile = nil // The close function consumes the handle, including on failure.
         try Self.check(afc_file_close(file))
 
-        var installClient: OpaquePointer?
-        defer { if let installClient { installation_proxy_client_free(installClient) } }
-        try Self.check(installation_proxy_connect_rsd(adapter, handshake, &installClient))
-        guard let installClient else { throw DeviceInstallError.unavailable }
-        try Self.check(installation_proxy_install(installClient, stagingPath, nil))
+        try withInstallationProxy(adapter, handshake) { client in
+            try Self.check(installation_proxy_install(client, stagingPath, nil))
+        }
+    }
+
+    private func withInstallationProxy(_ adapter: OpaquePointer, _ handshake: OpaquePointer, _ operation: (OpaquePointer) throws -> Void) throws {
+        var client: OpaquePointer?
+        defer { if let client { installation_proxy_client_free(client) } }
+        try Self.check(installation_proxy_connect_rsd(adapter, handshake, &client))
+        guard let client else { throw DeviceInstallError.unavailable }
+        try operation(client)
     }
 
     private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?) throws {

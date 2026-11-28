@@ -7,10 +7,12 @@ struct MyAppsView: View {
     }
 
     @EnvironmentObject private var library: AppLibrary
+    @EnvironmentObject private var catalogs: CatalogLibrary
     @State private var refreshRequest: RefreshRequest?
     @State private var refreshErrors: [String: String] = [:]
     @State private var status: String?
     @State private var altStoreExpiration: Date?
+    @State private var showingImport = false
 
     private var refreshable: [String] {
         library.apps.filter(\.canRefresh).map(\.id)
@@ -18,6 +20,7 @@ struct MyAppsView: View {
 
     var body: some View {
         List {
+            Button("Install IPA from URL") { showingImport = true }.disabled(library.isBusy)
             if let altStoreExpiration {
                 Button {
                     refreshRequest = .altStore
@@ -49,27 +52,23 @@ struct MyAppsView: View {
                     .foregroundStyle(.secondary)
             }
             ForEach(library.apps) { app in
-                if app.canRefresh {
-                    Button {
-                        refreshRequest = .apps([app.id])
-                    } label: {
-                        HStack {
-                            appDetails(app)
-                            Spacer()
-                            if library.activeApp == app.id {
-                                ProgressView()
-                            } else {
-                                Text("Refresh")
-                            }
+                NavigationLink {
+                    InstalledAppView(identifier: app.id)
+                } label: {
+                    HStack {
+                        appDetails(app)
+                        Spacer()
+                        if library.activeApp == app.id {
+                            ProgressView()
+                        } else if catalogs.update(for: app) != nil {
+                            Text("Update Available")
                         }
                     }
-                    .disabled(library.isBusy || refreshRequest != nil)
-                } else {
-                    appDetails(app)
                 }
             }
         }
         .navigationTitle("My Apps")
+        .sheet(isPresented: $showingImport) { InstallIPAView() }
         .onAppear { altStoreExpiration = DeveloperSigning.altStoreExpiration }
         .task(id: refreshRequest) {
             guard let request = refreshRequest else { return }
@@ -115,5 +114,117 @@ struct MyAppsView: View {
         Text("Provisioning expires \(date.formatted(date: .abbreviated, time: .omitted)).")
             .font(.caption)
             .foregroundStyle(.secondary)
+    }
+}
+
+private struct InstalledAppView: View {
+    private enum Action: Equatable { case refresh, update, remove }
+
+    @EnvironmentObject private var library: AppLibrary
+    @EnvironmentObject private var catalogs: CatalogLibrary
+    @Environment(\.dismiss) private var dismiss
+    @State private var action: Action?
+    @State private var message: String?
+    @State private var confirmRemoval = false
+    let identifier: String
+
+    private var app: InstalledApp? { library.apps.first { $0.id == identifier } }
+
+    var body: some View {
+        List {
+            if let app {
+                Section("Installed Version") {
+                    Text(app.version.version)
+                    if let expiration = app.expiration {
+                        Text("Provisioning expires \(expiration.formatted(date: .abbreviated, time: .omitted)).")
+                    }
+                }
+                Section {
+                    if let update = catalogs.update(for: app) {
+                        Button("Update to \(update.version.version)") { action = .update }
+                            .disabled(library.isBusy || action != nil)
+                    }
+                    if app.canRefresh {
+                        Button("Refresh") { action = .refresh }.disabled(library.isBusy || action != nil)
+                    }
+                    Button("Remove App", role: .destructive) { confirmRemoval = true }
+                        .disabled(library.isBusy || action != nil)
+                }
+            }
+            if action != nil { ProgressView() }
+            if let message { Text(message).foregroundStyle(.secondary) }
+        }
+        .navigationTitle(app?.name ?? "Installed App")
+        .alert("Remove App?", isPresented: $confirmRemoval) {
+            Button("Remove", role: .destructive) { action = .remove }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removing this app also removes its local data from Apple TV.")
+        }
+        .task(id: action) {
+            guard let action, let app else { return }
+            defer { self.action = nil }
+            message = nil
+            do {
+                switch action {
+                case .refresh:
+                    let result = try await library.refresh([identifier])
+                    message = result.failures[identifier] ?? String(localized: "App refreshed.")
+                case .update:
+                    guard let update = catalogs.update(for: app) else { return }
+                    _ = try await library.install(update.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                                                  method: app.method, sourceURL: update.sourceURL)
+                    message = String(localized: "App updated.")
+                case .remove:
+                    try await library.remove(identifier)
+                    dismiss()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                message = error.localizedDescription
+            }
+        }
+    }
+}
+
+private struct InstallIPAView: View {
+    @EnvironmentObject private var library: AppLibrary
+    @Environment(\.dismiss) private var dismiss
+    @State private var address = ""
+    @State private var request: InstallationMethod?
+    @State private var errorMessage: String?
+
+    var body: some View {
+        List {
+            Section("Install IPA from URL") {
+                TextField("HTTPS URL to a tvOS IPA", text: $address).disabled(request != nil)
+                Button("Renew Profile and Install") { request = .renew }.disabled(disabled)
+                Button("Sign and Install") { request = .sign }.disabled(disabled)
+                Button("Install Signed IPA") { request = .signedIPA }.disabled(disabled)
+            }
+            if request != nil { ProgressView("Downloading and installing") }
+            if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
+            Button("Cancel") { dismiss() }.disabled(request != nil)
+        }
+        .task(id: request) {
+            guard let request else { return }
+            defer { self.request = nil }
+            errorMessage = nil
+            guard let url = SourceCatalog.url(from: address) else {
+                errorMessage = CatalogInstallError.invalidDownloadURL.localizedDescription
+                return
+            }
+            do {
+                _ = try await library.sideload(from: url, method: request)
+                dismiss()
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+    }
+
+    private var disabled: Bool {
+        address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || request != nil || library.isBusy
     }
 }

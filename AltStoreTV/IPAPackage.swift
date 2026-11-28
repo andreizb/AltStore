@@ -3,6 +3,15 @@ import CryptoKit
 import ZIPFoundation
 
 struct IPAPackage {
+    struct Contents {
+        let appPath: String
+        let hasSigningFiles: Bool
+        let bundleIdentifier: String
+        let name: String
+        let version: String
+        let buildVersion: String?
+    }
+
     private static let limit = 1024 * 1024
     private static let bundleIdentifierCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.")
 
@@ -63,8 +72,8 @@ struct IPAPackage {
         }
     }
 
-    static func inspect(at url: URL, bundleIdentifier: String, sha256: String?) throws -> (appPath: String, hasSigningFiles: Bool) {
-        if let sha256 { try verifyChecksum(of: url, expected: sha256) }
+    static func inspect(at url: URL, bundleIdentifier: String? = nil, sha256: String?) throws -> Contents {
+        if let sha256, try checksum(of: url) != sha256.lowercased() { throw CatalogInstallError.invalidChecksum }
         guard let archive = try? Archive(url: url, accessMode: .read, pathEncoding: nil) else {
             throw CatalogInstallError.invalidIPA
         }
@@ -91,6 +100,10 @@ struct IPAPackage {
             let CFBundleIdentifier: String
             let CFBundleSupportedPlatforms: [String]
             let UIDeviceFamily: [Int]
+            let CFBundleDisplayName: String?
+            let CFBundleName: String?
+            let CFBundleShortVersionString: String?
+            let CFBundleVersion: String?
         }
 
         guard let info = try? PropertyListDecoder().decode(Manifest.self, from: manifestData) else {
@@ -99,15 +112,18 @@ struct IPAPackage {
         guard info.CFBundleSupportedPlatforms.contains("AppleTVOS"), info.UIDeviceFamily.contains(3) else {
             throw CatalogInstallError.wrongPlatform
         }
-        guard info.CFBundleIdentifier == bundleIdentifier else { throw CatalogInstallError.wrongBundle }
+        guard bundleIdentifier == nil || info.CFBundleIdentifier == bundleIdentifier else { throw CatalogInstallError.wrongBundle }
 
         let appPath = String(manifest.path.dropLast("/Info.plist".count))
         let hasSigningFiles = archive[appPath + "/embedded.mobileprovision"]?.type == .file &&
             archive[appPath + "/_CodeSignature/CodeResources"]?.type == .file
-        return (appPath, hasSigningFiles)
+        return Contents(appPath: appPath, hasSigningFiles: hasSigningFiles, bundleIdentifier: info.CFBundleIdentifier,
+                        name: info.CFBundleDisplayName ?? info.CFBundleName ?? info.CFBundleIdentifier,
+                        version: info.CFBundleShortVersionString ?? info.CFBundleVersion ?? "1.0",
+                        buildVersion: info.CFBundleVersion)
     }
 
-    private static func verifyChecksum(of file: URL, expected: String) throws {
+    static func checksum(of file: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hash = SHA256()
@@ -115,7 +131,6 @@ struct IPAPackage {
             try Task.checkCancellation()
             hash.update(data: data)
         }
-        let digest = hash.finalize().map { String(format: "%02x", $0) }.joined()
-        guard digest == expected.lowercased() else { throw CatalogInstallError.invalidChecksum }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
     }
 }

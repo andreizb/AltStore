@@ -1,78 +1,193 @@
+import BackgroundTasks
 import Foundation
 import SwiftUI
 
 @main
 struct AltStoreTVApp: App {
+    private static let refreshTask = "io.altstore.tvos.refresh"
+
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("backgroundRefresh") private var backgroundRefresh = false
+    @AppStorage("backgroundRefreshStatus") private var backgroundRefreshStatus = ""
     @StateObject private var library = AppLibrary()
+
+    private var monitorVPN: Bool { backgroundRefresh && scenePhase == .active }
 
     var body: some Scene {
         WindowGroup {
-            SourcesView()
+            StoreView()
                 .environmentObject(library)
+                .task(id: monitorVPN) {
+                    if monitorVPN { await refreshWhenConnected() }
+                }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background && backgroundRefresh { scheduleRefresh() }
+        }
+        .onChange(of: backgroundRefresh) { _, enabled in
+            if enabled {
+                scheduleRefresh()
+            } else {
+                BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.refreshTask)
+                backgroundRefreshStatus = ""
+            }
+        }
+        .backgroundTask(.appRefresh(Self.refreshTask)) {
+            await runScheduledRefresh()
+        }
+    }
+
+    private func scheduleRefresh() {
+        do {
+            try BGTaskScheduler.shared.submit(BGAppRefreshTaskRequest(identifier: Self.refreshTask))
+        } catch {
+            backgroundRefreshStatus = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func runScheduledRefresh() async {
+        guard backgroundRefresh else { return }
+        scheduleRefresh()
+        guard PairingPortDiscovery.hasLocalDevVPNInterface else { return }
+        await refreshAutomatically()
+    }
+
+    @MainActor
+    private func refreshWhenConnected() async {
+        while !Task.isCancelled && library.needsAutomaticRefresh() {
+            if !library.isBusy && PairingPortDiscovery.hasLocalDevVPNInterface {
+                await refreshAutomatically()
+                return
+            }
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        }
+    }
+
+    @MainActor
+    private func refreshAutomatically() async {
+        var altStoreError: String?
+        if library.needsAltStoreRefresh() {
+            do {
+                try await library.refreshAltStore()
+                backgroundRefreshStatus = String(localized: "AltStore refreshed. Reopen it to check the new expiration date.")
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                altStoreError = error.localizedDescription
+                backgroundRefreshStatus = error.localizedDescription
+            }
+        }
+
+        let due = library.appsDueForRefresh()
+        guard !due.isEmpty else { return }
+        do {
+            let result = try await library.refresh(due)
+            let count = result.total - result.failures.count
+            let detail = altStoreError ?? result.failures.sorted(by: { $0.key < $1.key }).first?.value
+            backgroundRefreshStatus = detail.map { String(localized: "Refreshed \(count) of \(result.total) apps. \($0)") }
+                ?? String(localized: "Automatically refreshed \(count) apps.")
+        } catch {
+            guard !Task.isCancelled else { return }
+            backgroundRefreshStatus = error.localizedDescription
         }
     }
 }
 
-private struct SavedSource: Codable, Identifiable {
+struct SavedSource: Codable, Identifiable, Sendable {
     let name: String
     let url: URL
 
     var id: URL { url }
 }
 
-private struct SourcesView: View {
+private struct StoreView: View {
     @AppStorage("savedSources") private var savedSources = Data()
+    @AppStorage("backgroundRefresh") private var backgroundRefresh = false
+    @AppStorage("backgroundRefreshStatus") private var backgroundRefreshStatus = ""
     @State private var addingSource = false
+    @State private var reloadID = UUID()
+    @StateObject private var catalogs = CatalogLibrary()
 
     private var sources: [SavedSource] {
         (try? JSONDecoder().decode([SavedSource].self, from: savedSources)) ?? []
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                NavigationLink("My Apps") {
-                    MyAppsView()
-                }
-                Section("Sources") {
-                    Button("Add Source") {
-                        addingSource = true
+        TabView {
+            NavigationStack {
+                BrowseView(sources: sources) { reloadID = UUID() }
+            }
+            .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
+            NavigationStack {
+                NewsView(sources: sources)
+            }
+            .tabItem { Label("News", systemImage: "newspaper") }
+            NavigationStack {
+                MyAppsView()
+            }
+            .tabItem { Label("My Apps", systemImage: "app.badge") }
+            NavigationStack {
+                sourcesList
+            }
+            .tabItem { Label("Sources", systemImage: "shippingbox") }
+            NavigationStack {
+                List {
+                    NavigationLink("Apple TV Pairing") { PairingSettingsView() }
+                    NavigationLink("Developer Signing") { DeveloperSigningSettingsView() }
+                    Section {
+                        Toggle("Background Refresh", isOn: $backgroundRefresh)
+                        if backgroundRefresh, !backgroundRefreshStatus.isEmpty {
+                            Text(backgroundRefreshStatus).foregroundStyle(.secondary)
+                        }
+                    } footer: {
+                        Text("Requires LocalDevVPN. AltStore may close when it refreshes itself.")
                     }
-                    if sources.isEmpty {
-                        Text("Add an AltStore source that publishes apps for Apple TV.")
+                }
+                .navigationTitle("Settings")
+            }
+            .tabItem { Label("Settings", systemImage: "gearshape") }
+        }
+        .environmentObject(catalogs)
+        .task(id: CatalogLoadID(urls: sources.map(\.url), reloadID: reloadID)) {
+            await catalogs.reload(sources)
+        }
+    }
+
+    private var sourcesList: some View {
+        List {
+            Button("Add Source") { addingSource = true }
+            if sources.isEmpty {
+                Text("Add an AltStore source that publishes apps for Apple TV.")
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(sources) { source in
+                NavigationLink {
+                    CatalogView(source: source) {
+                        try save(sources.filter { $0.id != source.id })
+                        catalogs.remove(source.url)
+                    }
+                } label: {
+                    VStack(alignment: .leading) {
+                        Text(source.name)
+                        Text(catalogs.loaded[source.url]?.subtitle ?? source.url.host ?? source.url.absoluteString)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(sources) { source in
-                        NavigationLink {
-                            CatalogView(source: source) {
-                                try save(sources.filter { $0.id != source.id })
-                            }
-                        } label: {
-                            VStack(alignment: .leading) {
-                                Text(source.name)
-                                Text(source.url.host ?? source.url.absoluteString)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                }
-                Section("Setup") {
-                    NavigationLink("Apple TV Pairing") {
-                        PairingSettingsView()
-                    }
-                    NavigationLink("Developer Signing") {
-                        DeveloperSigningSettingsView()
-                    }
-                }
-            }
-            .navigationTitle("AltStore")
-            .sheet(isPresented: $addingSource) {
-                AddSourceView { source in
-                    try save(sources.filter { $0.id != source.id } + [source])
                 }
             }
         }
+        .navigationTitle("Sources")
+        .sheet(isPresented: $addingSource) {
+            AddSourceView { source in
+                try save(sources.filter { $0.id != source.id } + [source])
+            }
+        }
+    }
+
+    private struct CatalogLoadID: Equatable {
+        let urls: [URL]
+        let reloadID: UUID
     }
 
     private func save(_ sources: [SavedSource]) throws {
@@ -284,35 +399,44 @@ private struct AddSourceView: View {
 
 private struct CatalogView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var catalogs: CatalogLibrary
     @State private var catalog: SourceCatalog?
     @State private var errorMessage: String?
     @State private var loadID = UUID()
     @State private var loading = true
     @State private var confirmingRemoval = false
+    @State private var query = ""
     let source: SavedSource
     let remove: () throws -> Void
 
     var body: some View {
         List {
+            if let catalog {
+                Section {
+                    if let header = catalog.headerURL, header.scheme?.lowercased() == "https" {
+                        AsyncImage(url: header) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
+                            .frame(height: 190)
+                    }
+                    if let subtitle = catalog.subtitle { Text(subtitle) }
+                    if let description = catalog.description { Text(description).foregroundStyle(.secondary) }
+                }
+            }
             Section("Apps") {
+                TextField("Search this source", text: $query)
                 if loading {
                     ProgressView("Loading source")
                 }
                 if let catalog {
-                    if catalog.apps.isEmpty {
-                        Text("This source has no apps.")
+                    let matches = catalog.apps.indices.filter { catalog.apps[$0].matches(query) }
+                    if matches.isEmpty {
+                        Text(query.isEmpty ? "This source has no apps." : "No apps match your search.")
                     }
-                    ForEach(catalog.apps.indices, id: \.self) { index in
+                    ForEach(matches, id: \.self) { index in
                         let app = catalog.apps[index]
                         NavigationLink {
-                            AppDetailsView(app: app)
+                            AppDetailsView(app: app, sourceURL: source.url)
                         } label: {
-                            VStack(alignment: .leading) {
-                                Text(app.name)
-                                if let developer = app.developerName {
-                                    Text(developer).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
+                            CatalogAppRow(app: app)
                         }
                     }
                 }
@@ -337,6 +461,7 @@ private struct CatalogView: View {
                 let updated = try await SourceCatalog.fetch(from: source.url)
                 try Task.checkCancellation()
                 catalog = updated
+                catalogs.store(updated, for: source.url)
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = error is DecodingError
@@ -493,13 +618,14 @@ private struct DeveloperSigningSettingsView: View {
     }
 }
 
-private struct AppDetailsView: View {
+struct AppDetailsView: View {
     private struct Installation: Equatable {
         let index: Int
         let method: InstallationMethod
     }
 
     let app: SourceCatalog.App
+    var sourceURL: URL? = nil
     @EnvironmentObject private var library: AppLibrary
     @State private var selectedVersion: Int?
     @State private var installation: Installation?
@@ -509,19 +635,43 @@ private struct AppDetailsView: View {
     var body: some View {
         List {
             Section {
-                if let url = app.iconURL, url.scheme?.lowercased() == "https" {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        Image(systemName: "app")
-                    }
-                    .frame(width: 96, height: 96)
-                }
-                if let developer = app.developerName {
-                    Text(developer)
-                }
+                CatalogAppRow(app: app)
+                if let subtitle = app.subtitle { Text(subtitle) }
                 if let description = app.localizedDescription {
                     Text(description)
+                }
+            }
+            let images = app.screenshots.filter { $0.scheme?.lowercased() == "https" }
+            if !images.isEmpty {
+                Section("Screenshots") {
+                    ForEach(images.indices, id: \.self) { index in
+                        NavigationLink {
+                            AsyncImage(url: images[index]) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
+                                .padding(32)
+                                .navigationTitle(app.name)
+                        } label: {
+                            HStack {
+                                AsyncImage(url: images[index]) { image in image.resizable().scaledToFit() } placeholder: { Image(systemName: "photo") }
+                                    .frame(width: 144, height: 84)
+                                Text("Screenshot \(index + 1)")
+                            }
+                        }
+                    }
+                }
+            }
+            if let permissions = app.permissions, !permissions.privacy.isEmpty || !permissions.entitlements.isEmpty {
+                Section("Permissions Listed by the Source") {
+                    ForEach(permissions.privacy.keys.sorted(), id: \.self) { key in
+                        VStack(alignment: .leading) {
+                            Text(key)
+                            if let usage = permissions.privacy[key], !usage.isEmpty {
+                                Text(usage).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    ForEach(Array(Set(permissions.entitlements)).sorted(), id: \.self) { entitlement in
+                        Text(entitlement)
+                    }
                 }
             }
             if !app.versions.isEmpty {
@@ -534,14 +684,15 @@ private struct AppDetailsView: View {
                                 confirmInstall = true
                             } label: {
                                 HStack {
-                                    Text(version.version)
+                                    releaseDetails(version)
                                     Spacer()
-                                    Text("Install")
+                                    Text(library.apps.contains { $0.id == app.bundleIdentifier && version.isNewer(than: $0.version) }
+                                         ? "Update" : "Install")
                                 }
                             }
                             .disabled(installation != nil || library.isBusy)
                         } else {
-                            Text(version.version)
+                            releaseDetails(version)
                         }
                     }
                 }
@@ -560,7 +711,7 @@ private struct AppDetailsView: View {
             Button("Install Signed IPA") { startInstallation(method: .signedIPA) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Renewal uses the App Store Connect key from Setup.")
+            Text("Renewal uses the App Store Connect key from Settings.")
         }
         .task(id: installation) {
             guard let request = installation else { return }
@@ -568,7 +719,7 @@ private struct AppDetailsView: View {
             do {
                 let installed = try await library.install(
                     app.versions[request.index], bundleIdentifier: app.bundleIdentifier, name: app.name,
-                    method: request.method
+                    method: request.method, sourceURL: sourceURL
                 )
                 try Task.checkCancellation()
                 if let expiration = installed.expiration {
@@ -580,6 +731,18 @@ private struct AppDetailsView: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 installStatus = error.localizedDescription
+            }
+        }
+    }
+
+    private func releaseDetails(_ version: SourceCatalog.Version) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(version.version)
+            if let date = version.date {
+                Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
+            }
+            if let notes = version.notes, !notes.isEmpty {
+                Text(notes).font(.caption).foregroundStyle(.secondary)
             }
         }
     }
