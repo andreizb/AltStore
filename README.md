@@ -61,6 +61,31 @@ AltStore and AltServer are both fairly straightforward to compile and run if you
 5. **(AltStore only)** Change the value for `ALTServerID` in the Info.plist to your AltServer's serverID. This is embedded by AltServer during installation to help AltStore distinguish between multiple AltServers on the same network, and you can find this by using a Bonjour browsing application and noting the serverID advertised by AltServer. This isn't strictly necessary, because if AltStore can't find the AltServer with the embedded serverID it still falls back to trying another AltServer. However, this will help in cases where there are multiple AltServers running (plus the error messages are more helpful).
 6. Build + run app! 🎉
 
+## tvOS development build
+
+The `AltStoreTV` target currently browses AltStore sources and can verify and save a pairing record over LocalDevVPN. Signing, installation from the catalog, and refresh are still in development.
+
+1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport.
+
+   ```sh
+   git submodule update --init --recursive
+   rustup target add aarch64-apple-tvos aarch64-apple-tvos-sim
+   bash AltStoreTV/build-idevice.sh
+   ```
+
+2. Open `AltStore.xcworkspace`, select the `AltStoreTV` scheme, and run it on your Apple TV using your Apple Developer team.
+3. On the Apple TV, open **Settings → Remotes and Devices → Remote App and Devices**. On the computer, look up the TV's `_remotepairing-manual-pairing._tcp` service to get its network address and port. On macOS, `dns-sd -B _remotepairing-manual-pairing._tcp local` lists instances, and `dns-sd -L "<instance>" _remotepairing-manual-pairing._tcp local` resolves one.
+4. Run the pinned `pair_apple_tv` tool in a private directory, using your TV's address and port. Enter the PIN shown on your TV when prompted. The tool saves `atv_pairing_file.plist` in the current directory.
+
+   ```sh
+   umask 077
+   cargo run --manifest-path "<checkout>/Dependencies/idevice/Cargo.toml" \
+     --locked --package idevice-tools --bin pair_apple_tv --no-default-features --features ring \
+     -- "<tv-ip>" "<manual-pairing-port>"
+   ```
+
+5. Connect [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) on the TV with its default peer address. In AltStore, open **Setup → Apple TV Pairing**. Enter the Base64 encoding of `atv_pairing_file.plist` and the port from the TV's paired `_remotepairing._tcp` service. Choose **Verify and Save**. AltStore checks the record through the VPN before saving it to the TV's Keychain. Treat the record and its Base64 encoding as private credentials.
+
 ## Licensing
 
 Due to the licensing of some dependencies used by AltStore, I have no choice but to distribute AltStore under the **AGPLv3 license**. That being said, my goal for AltStore is for it to be an open source project *anyone* can use without restrictions, so I explicitly give permission for anyone to use, modify, and distribute all *my* original code for this project in any form, with or without attribution, without fear of legal consequences (dependencies remain under their original licenses, however).

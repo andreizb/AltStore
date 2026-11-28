@@ -51,6 +51,11 @@ private struct SourcesView: View {
                         }
                     }
                 }
+                Section("Setup") {
+                    NavigationLink("Apple TV Pairing") {
+                        PairingSettingsView()
+                    }
+                }
             }
             .navigationTitle("AltStore")
             .sheet(isPresented: $addingSource) {
@@ -63,6 +68,104 @@ private struct SourcesView: View {
 
     private func save(_ sources: [SavedSource]) throws {
         savedSources = try JSONEncoder().encode(sources)
+    }
+}
+
+private struct PairingSettingsView: View {
+    @State private var savedPairing: PairingConfiguration?
+    @State private var pendingPairing: PairingConfiguration?
+    @State private var record = ""
+    @State private var port = ""
+    @State private var errorMessage: String?
+    @State private var confirmRemoval = false
+
+    var body: some View {
+        List {
+            Section("Pairing Record") {
+                if savedPairing != nil {
+                    Text("Pairing saved. Leave the record field empty to keep it when updating the port.")
+                } else {
+                    Text("Enter the Base64 pairing record and port from your one-time setup. Connect LocalDevVPN before verifying.")
+                }
+                SecureField("Base64 pairing record", text: $record)
+                    .disabled(pendingPairing != nil)
+                TextField("Pairing port", text: $port)
+                    .disabled(pendingPairing != nil)
+                Button("Verify and Save", action: verifyAndSave)
+                    .disabled(pendingPairing != nil || port.isEmpty || (record.isEmpty && savedPairing == nil))
+                if pendingPairing != nil {
+                    ProgressView("Verifying pairing")
+                }
+                if let errorMessage {
+                    Text(errorMessage).foregroundStyle(.secondary)
+                }
+                if savedPairing != nil {
+                    Button("Forget Pairing", role: .destructive) { confirmRemoval = true }
+                        .disabled(pendingPairing != nil)
+                }
+            }
+        }
+        .navigationTitle("Apple TV Pairing")
+        .onAppear {
+            do {
+                savedPairing = try PairingKeychain.load()
+                port = savedPairing.map { String($0.port) } ?? ""
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
+        .task(id: pendingPairing) {
+            guard let candidate = pendingPairing else { return }
+            do {
+                try await DeviceInstaller(pairingRecord: candidate.record, pairingPort: candidate.port).verifyPairing()
+                try Task.checkCancellation()
+                try PairingKeychain.save(candidate)
+                savedPairing = candidate
+                record = ""
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+            }
+            pendingPairing = nil
+        }
+        .onDisappear {
+            record = ""
+            pendingPairing = nil
+        }
+        .alert("Forget Pairing?", isPresented: $confirmRemoval) {
+            Button("Forget", role: .destructive, action: forgetPairing)
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func verifyAndSave() {
+        do {
+            guard let port = UInt16(port.trimmingCharacters(in: .whitespacesAndNewlines)), port > 0 else {
+                throw PairingConfigurationError.invalidPort
+            }
+            let candidate: PairingConfiguration
+            if record.isEmpty, let savedPairing {
+                candidate = try PairingConfiguration(record: savedPairing.record, port: port)
+            } else {
+                candidate = try PairingConfiguration(base64Record: record, port: port)
+            }
+            errorMessage = nil
+            pendingPairing = candidate
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func forgetPairing() {
+        do {
+            try PairingKeychain.delete()
+            savedPairing = nil
+            record = ""
+            port = ""
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 }
 

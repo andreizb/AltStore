@@ -11,6 +11,8 @@
 		F42A17C10000000000000002 /* SourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000004 /* SourceCatalog.swift */; };
 		F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000000E /* DeviceInstaller.swift */; };
 		F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000010 /* IDevice.xcframework */; };
+		F42A17C10000000000000012 /* PairingConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000013 /* PairingConfiguration.swift */; };
+		F42A17C10000000000000014 /* PairingKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000015 /* PairingKeychain.swift */; };
 		A1D014260001000000000001 /* RemoteAnisetteDataFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */; };
 		2A77E3D272F3D92436FAC272 /* Pods_AltStore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C9EEAA842DA87A88A870053B /* Pods_AltStore.framework */; };
 		82D6ED8A2EEA137A009DC668 /* TaskGroup+Collated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D6ED892EEA137A009DC668 /* TaskGroup+Collated.swift */; };
@@ -866,6 +868,8 @@
 		F42A17C10000000000000006 /* AltStoreTV.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AltStoreTV.xcconfig; sourceTree = "<group>"; };
 		F42A17C1000000000000000E /* DeviceInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInstaller.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000010 /* IDevice.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = IDevice.xcframework; path = build/idevice-tvos/IDevice.xcframework; sourceTree = SOURCE_ROOT; };
+		F42A17C10000000000000013 /* PairingConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingConfiguration.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000015 /* PairingKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingKeychain.swift; sourceTree = "<group>"; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
 		11611D46F8A7C8B928E8156B /* Pods-AltServer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.debug.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.debug.xcconfig"; sourceTree = "<group>"; };
 		589BA531D903B28F292063E5 /* Pods-AltServer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.release.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.release.xcconfig"; sourceTree = "<group>"; };
@@ -1491,6 +1495,8 @@
 				F42A17C10000000000000006 /* AltStoreTV.xcconfig */,
 				F42A17C1000000000000000E /* DeviceInstaller.swift */,
 				F42A17C10000000000000010 /* IDevice.xcframework */,
+				F42A17C10000000000000013 /* PairingConfiguration.swift */,
+				F42A17C10000000000000015 /* PairingKeychain.swift */,
 			);
 			path = AltStoreTV;
 			sourceTree = "<group>";
@@ -3479,6 +3485,8 @@
 				F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */,
 				F42A17C10000000000000002 /* SourceCatalog.swift in Sources */,
 				F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */,
+				F42A17C10000000000000012 /* PairingConfiguration.swift in Sources */,
+				F42A17C10000000000000014 /* PairingKeychain.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

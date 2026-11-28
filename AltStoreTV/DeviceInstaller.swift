@@ -16,10 +16,22 @@ struct DeviceInstaller: Sendable {
     let pairingPort: UInt16
 
     func installSignedIPA(at fileURL: URL) async throws {
+        try await perform {
+            try install(fileURL)
+        }
+    }
+
+    func verifyPairing() async throws {
+        try await perform {
+            try withDevice { _, _ in }
+        }
+    }
+
+    private func perform(_ operation: @escaping @Sendable () throws -> Void) async throws {
         try Task.checkCancellation()
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             Self.queue.async {
-                continuation.resume(with: Result { try install(fileURL) })
+                continuation.resume(with: Result(catching: operation))
             }
         }
     }
@@ -28,14 +40,20 @@ struct DeviceInstaller: Sendable {
         guard fileURL.isFileURL, fileURL.pathExtension.lowercased() == "ipa" else {
             throw DeviceInstallError.invalidPackage
         }
-        guard !pairingRecord.isEmpty, pairingPort != 0 else {
-            throw DeviceInstallError.invalidPairing
-        }
-
         let input = try FileHandle(forReadingFrom: fileURL)
         defer { try? input.close() }
         guard let firstChunk = try input.read(upToCount: 256 * 1024), !firstChunk.isEmpty else {
             throw DeviceInstallError.invalidPackage
+        }
+
+        try withDevice { adapter, handshake in
+            try install(from: input, firstChunk: firstChunk, adapter: adapter, handshake: handshake)
+        }
+    }
+
+    private func withDevice(_ operation: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+        guard !pairingRecord.isEmpty, pairingPort != 0 else {
+            throw DeviceInstallError.invalidPairing
         }
 
         var pairing: OpaquePointer?
@@ -70,7 +88,10 @@ struct DeviceInstaller: Sendable {
             }
         }
         guard let adapter, let handshake else { throw DeviceInstallError.unavailable }
+        try operation(adapter, handshake)
+    }
 
+    private func install(from input: FileHandle, firstChunk: Data, adapter: OpaquePointer, handshake: OpaquePointer) throws {
         var transferClient: OpaquePointer?
         defer { if let transferClient { afc_client_free(transferClient) } }
         try Self.check(afc_client_connect_rsd(adapter, handshake, &transferClient))
