@@ -258,7 +258,7 @@ private struct InstalledAppView: View {
                     message = String(localized: "App updated.")
                 case .reinstall:
                     _ = try await library.install(app.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
-                                                  method: app.method, sourceURL: app.sourceURL)
+                                                  method: app.method, sourceURL: app.sourceURL, releaseChecksum: app.releaseChecksum)
                     message = String(localized: "App reinstalled.")
                 case .remove:
                     try await library.remove(identifier)

@@ -15,6 +15,7 @@ struct InstalledApp: Codable, Identifiable {
     let method: InstallationMethod
     let expiration: Date?
     var sourceURL: URL? = nil
+    var releaseChecksum: String? = nil
 
     var id: String { bundleIdentifier }
     var installedBundleIdentifier: String { signedBundleIdentifier ?? bundleIdentifier }
@@ -109,13 +110,15 @@ final class AppLibrary: ObservableObject {
     }
 
     func install(
-        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod, sourceURL: URL? = nil
+        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod,
+        sourceURL: URL? = nil, releaseChecksum: String? = nil
     ) async throws -> InstalledApp {
         guard !isBusy else { throw CatalogInstallError.busy }
         isBusy = true
         defer { isBusy = false }
         return try await track(.install, subject: name) {
-            try await installWhileBusy(version, bundleIdentifier: bundleIdentifier, name: name, method: method, sourceURL: sourceURL)
+            try await installWhileBusy(version, bundleIdentifier: bundleIdentifier, name: name, method: method,
+                                      sourceURL: sourceURL, releaseChecksum: releaseChecksum)
         }
     }
 
@@ -137,7 +140,7 @@ final class AppLibrary: ObservableObject {
 
     private func installWhileBusy(
         _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod,
-        sourceURL: URL?, download: CatalogInstaller.Download? = nil
+        sourceURL: URL?, download: CatalogInstaller.Download? = nil, releaseChecksum: String? = nil
     ) async throws -> InstalledApp {
         guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
 
@@ -160,7 +163,8 @@ final class AppLibrary: ObservableObject {
         return try await installVersion(
             version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, name: name,
             method: method, pairing: pairing, signing: signing,
-            sourceURL: download == nil ? sourceURL ?? previous?.sourceURL : nil, download: download
+            sourceURL: download == nil ? sourceURL ?? previous?.sourceURL : nil, download: download,
+            releaseChecksum: releaseChecksum
         )
     }
 
@@ -190,7 +194,8 @@ final class AppLibrary: ObservableObject {
                 _ = try await track(.refresh, subject: app.name, automatic: automatic) {
                     try await installVersion(
                         app.version, bundleIdentifier: app.bundleIdentifier, installedAs: app.installedBundleIdentifier, name: app.name,
-                        method: .renew, pairing: pairing, signing: signing, sourceURL: app.sourceURL
+                        method: .renew, pairing: pairing, signing: signing, sourceURL: app.sourceURL,
+                        releaseChecksum: app.releaseChecksum
                     )
                 }
             } catch {
@@ -222,6 +227,7 @@ final class AppLibrary: ObservableObject {
             defaults.set(data, forKey: Self.storageKey)
             apps = remaining
             deviceApps?.remove(app.installedBundleIdentifier.lowercased())
+            CatalogInstaller.discardCachedReleases(for: identifier)
         }
     }
 
@@ -359,7 +365,8 @@ final class AppLibrary: ObservableObject {
     private func installVersion(
         _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
         name: String, method: InstallationMethod,
-        pairing: PairingConfiguration, signing: DeveloperSigning?, sourceURL: URL?, download: CatalogInstaller.Download? = nil
+        pairing: PairingConfiguration, signing: DeveloperSigning?, sourceURL: URL?,
+        download: CatalogInstaller.Download? = nil, releaseChecksum: String? = nil
     ) async throws -> InstalledApp {
         guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(installedIdentifier) != .orderedSame,
               !apps.contains(where: { $0.id != bundleIdentifier &&
@@ -368,13 +375,14 @@ final class AppLibrary: ObservableObject {
         }
         activeApp = bundleIdentifier
         defer { activeApp = nil }
-        let expiration = try await CatalogInstaller.install(
+        let result = try await CatalogInstaller.install(
             version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, pairing: pairing,
-            signing: signing, renewProfiles: method == .renew, download: download
+            signing: signing, renewProfiles: method == .renew, download: download, releaseChecksum: releaseChecksum
         )
         let installed = InstalledApp(
             bundleIdentifier: bundleIdentifier, signedBundleIdentifier: installedIdentifier == bundleIdentifier ? nil : installedIdentifier,
-            name: name, version: version, method: method, expiration: expiration, sourceURL: sourceURL
+            name: name, version: version, method: method, expiration: result.expiration, sourceURL: sourceURL,
+            releaseChecksum: result.releaseChecksum
         )
         var updated = apps
         if let index = updated.firstIndex(where: { $0.id == installed.id }) {
@@ -385,6 +393,7 @@ final class AppLibrary: ObservableObject {
         defaults.set(try PropertyListEncoder().encode(updated), forKey: Self.storageKey)
         apps = updated
         deviceApps?.insert(installedIdentifier.lowercased())
+        CatalogInstaller.discardCachedReleases(for: bundleIdentifier, preserving: result.releaseChecksum)
         return installed
     }
 }

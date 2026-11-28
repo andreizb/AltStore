@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 enum CatalogInstaller {
@@ -6,21 +7,56 @@ enum CatalogInstaller {
         let directory: URL
     }
 
+    struct Installation {
+        let expiration: Date?
+        let releaseChecksum: String?
+    }
+
     static func install(
         _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
         pairing: PairingConfiguration,
-        signing: DeveloperSigning?, renewProfiles: Bool, download: Download? = nil
-    ) async throws -> Date? {
+        signing: DeveloperSigning?, renewProfiles: Bool, download: Download? = nil, releaseChecksum: String? = nil
+    ) async throws -> Installation {
         guard version.isCompatibleWithCurrentTV else { throw CatalogInstallError.unsupportedTVOS }
+        let expectedChecksum = releaseChecksum ?? version.sha256
+        if let releaseChecksum, let advertised = version.sha256,
+           advertised.caseInsensitiveCompare(releaseChecksum) != .orderedSame {
+            throw CatalogInstallError.invalidChecksum
+        }
+
+        func installRelease(_ download: Download, verifiedChecksum: String? = nil) async throws -> Installation {
+            let checksum: String?
+            if renewProfiles {
+                let verified = try verifiedChecksum ?? IPAPackage.checksum(of: download.archive)
+                guard expectedChecksum == nil || verified == expectedChecksum?.lowercased() else {
+                    throw CatalogInstallError.invalidChecksum
+                }
+                checksum = verified
+            } else {
+                checksum = nil
+            }
+            let expiration = try await install(
+                download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
+                sha256: checksum == nil ? expectedChecksum : nil, pairing: pairing, signing: signing, renewProfiles: renewProfiles
+            )
+            if let checksum, !Task.isCancelled {
+                retain(download.archive, for: bundleIdentifier, checksum: checksum)
+            }
+            return Installation(expiration: expiration, releaseChecksum: checksum)
+        }
+
         if let download {
-            return try await install(download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
-                                     sha256: version.sha256, pairing: pairing, signing: signing, renewProfiles: renewProfiles)
+            return try await installRelease(download)
         }
+        if renewProfiles, let releaseChecksum,
+           let cached = cachedRelease(for: bundleIdentifier, checksum: releaseChecksum) {
+            return try await withWorkingDirectory { directory in
+                try await installRelease(Download(archive: cached, directory: directory), verifiedChecksum: releaseChecksum)
+            }
+        }
+        try Task.checkCancellation()
         guard let source = version.downloadURL else { throw CatalogInstallError.invalidDownloadURL }
-        return try await withDownload(from: source) { download in
-            try await install(download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
-                              sha256: version.sha256, pairing: pairing, signing: signing, renewProfiles: renewProfiles)
-        }
+        return try await withDownload(from: source) { try await installRelease($0) }
     }
 
     static func withDownload<Value>(from source: URL, _ use: (Download) async throws -> Value) async throws -> Value {
@@ -36,12 +72,67 @@ enum CatalogInstaller {
             throw CatalogInstallError.downloadFailed
         }
 
+        return try await withWorkingDirectory { directory in
+            let archive = directory.appendingPathComponent("Original.ipa")
+            try fileManager.moveItem(at: download, to: archive)
+            return try await use(Download(archive: archive, directory: directory))
+        }
+    }
+
+    private static func withWorkingDirectory<Value>(_ use: (URL) async throws -> Value) async throws -> Value {
+        let fileManager = FileManager.default
         let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
         defer { try? fileManager.removeItem(at: directory) }
-        let archive = directory.appendingPathComponent("Original.ipa")
-        try fileManager.moveItem(at: download, to: archive)
-        return try await use(Download(archive: archive, directory: directory))
+        return try await use(directory)
+    }
+
+    private static func cacheDirectory(for bundleIdentifier: String) throws -> URL {
+        let identifier = SHA256.hash(data: Data(bundleIdentifier.utf8)).map { String(format: "%02x", $0) }.joined()
+        let base = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        return base.appendingPathComponent("AltStoreReleases", isDirectory: true).appendingPathComponent(identifier, isDirectory: true)
+    }
+
+    private static func cachedRelease(for bundleIdentifier: String, checksum: String) -> URL? {
+        guard checksum.utf8.count == 64, checksum.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+              let directory = try? cacheDirectory(for: bundleIdentifier) else { return nil }
+        let archive = directory.appendingPathComponent(checksum).appendingPathExtension("ipa")
+        let values = try? archive.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard values?.isRegularFile == true, values?.isSymbolicLink == false,
+              (try? IPAPackage.checksum(of: archive)) == checksum else { return nil }
+        return archive
+    }
+
+    private static func retain(_ archive: URL, for bundleIdentifier: String, checksum: String) {
+        guard let directory = try? cacheDirectory(for: bundleIdentifier) else { return }
+        let destination = directory.appendingPathComponent(checksum).appendingPathExtension("ipa")
+        guard archive != destination else { return }
+        let fileManager = FileManager.default
+        let staging = directory.appendingPathComponent(UUID().uuidString)
+        defer { try? fileManager.removeItem(at: staging) }
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try fileManager.copyItem(at: archive, to: staging)
+            if fileManager.fileExists(atPath: destination.path) {
+                try fileManager.removeItem(at: destination)
+            }
+            try fileManager.moveItem(at: staging, to: destination)
+        } catch {
+            // The cache can be evicted or unavailable while the installed release remains valid.
+        }
+    }
+
+    static func discardCachedReleases(for bundleIdentifier: String, preserving checksum: String? = nil) {
+        let fileManager = FileManager.default
+        guard let directory = try? cacheDirectory(for: bundleIdentifier) else { return }
+        guard let checksum else {
+            try? fileManager.removeItem(at: directory)
+            return
+        }
+        let entries = (try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        for entry in entries where entry.lastPathComponent != checksum + ".ipa" {
+            try? fileManager.removeItem(at: entry)
+        }
     }
 
     private static func install(
