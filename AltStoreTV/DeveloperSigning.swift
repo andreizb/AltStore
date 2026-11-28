@@ -11,10 +11,7 @@ struct DeveloperSigning: Codable {
     let provisioningKey: AppleProvisioningKey?
 
     static func importFromAppData() throws {
-        let documents = try FileManager.default.url(
-            for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false
-        )
-        let url = documents.appendingPathComponent("AltStoreSigning.plist")
+        let url = try SetupAppData.file(named: "AltStoreSigning.plist")
         let configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: Data(contentsOf: url))
         let certificate = try configuration.signingCertificate()
         if let key = configuration.provisioningKey {

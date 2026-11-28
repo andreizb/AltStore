@@ -81,8 +81,14 @@ private struct SourcesView: View {
 }
 
 private struct PairingSettingsView: View {
+    private struct Verification {
+        let id = UUID()
+        let configuration: PairingConfiguration
+        let file: URL?
+    }
+
     @State private var savedPairing: PairingConfiguration?
-    @State private var pendingPairing: PairingConfiguration?
+    @State private var pendingPairing: Verification?
     @State private var record = ""
     @State private var port = ""
     @State private var errorMessage: String?
@@ -95,8 +101,10 @@ private struct PairingSettingsView: View {
                 if savedPairing != nil {
                     Text("Pairing saved. Leave the record field empty to keep it when updating the port.")
                 } else {
-                    Text("Enter the Base64 pairing record and port from your one-time setup. Connect LocalDevVPN before verifying.")
+                    Text("Connect LocalDevVPN, then import your setup file or enter the pairing record and port.")
                 }
+                Button("Import from App Data", action: importPairing)
+                    .disabled(pendingPairing != nil || detectingPort)
                 SecureField("Base64 pairing record", text: $record)
                     .disabled(pendingPairing != nil)
                 TextField("Pairing port", text: $port)
@@ -141,19 +149,28 @@ private struct PairingSettingsView: View {
                 errorMessage = String(localized: "No pairing port found on this Apple TV. Enter the port from your setup computer.")
             }
         }
-        .task(id: pendingPairing) {
-            guard let candidate = pendingPairing else { return }
+        .task(id: pendingPairing?.id) {
+            guard let request = pendingPairing else { return }
+            defer {
+                if pendingPairing?.id == request.id { pendingPairing = nil }
+            }
+            let candidate = request.configuration
             do {
                 try await DeviceInstaller(pairingRecord: candidate.record, pairingPort: candidate.port).verifyPairing()
                 try Task.checkCancellation()
+                guard pendingPairing?.id == request.id else { return }
                 try PairingKeychain.save(candidate)
                 savedPairing = candidate
+                port = String(candidate.port)
                 record = ""
+                if let file = request.file, let data = try? Data(contentsOf: file),
+                   (try? PropertyListDecoder().decode(PairingConfiguration.self, from: data)) == candidate {
+                    try FileManager.default.removeItem(at: file)
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
             }
-            pendingPairing = nil
         }
         .onDisappear {
             record = ""
@@ -177,7 +194,22 @@ private struct PairingSettingsView: View {
                 candidate = try PairingConfiguration(base64Record: record, port: port)
             }
             errorMessage = nil
-            pendingPairing = candidate
+            pendingPairing = Verification(configuration: candidate, file: nil)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func importPairing() {
+        do {
+            let file = try SetupAppData.file(named: "AltStorePairing.plist")
+            let configuration = try PropertyListDecoder().decode(
+                PairingConfiguration.self, from: Data(contentsOf: file)
+            )
+            errorMessage = nil
+            pendingPairing = Verification(configuration: configuration, file: file)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            errorMessage = String(localized: "Prepare AltStorePairing.plist in the app container using the setup instructions.")
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -368,6 +400,8 @@ private struct DeveloperSigningSettingsView: View {
         do {
             try DeveloperSigning.importFromAppData()
             message = nil
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+            message = String(localized: "Prepare AltStoreSigning.plist in the app container using the setup instructions.")
         } catch {
             message = error.localizedDescription
         }

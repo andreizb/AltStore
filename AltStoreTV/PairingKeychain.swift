@@ -3,8 +3,7 @@ import Security
 
 enum PairingKeychain {
     static func load() throws -> PairingConfiguration? {
-        let configuration = try DeviceKeychain.load(PairingConfiguration.self, account: .pairing)
-        return try configuration.map { try PairingConfiguration(record: $0.record, port: $0.port) }
+        try DeviceKeychain.load(PairingConfiguration.self, account: .pairing)
     }
 
     static func save(_ configuration: PairingConfiguration) throws {

@@ -84,24 +84,34 @@ The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDev
      -- "<tv-ip>" "<manual-pairing-port>"
    ```
 
-5. Connect [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) on the TV with its default peer address. In AltStore, open **Setup → Apple TV Pairing** and enter the Base64 encoding of `atv_pairing_file.plist`. Choose **Detect Pairing Port** or enter the port from the TV's paired `_remotepairing._tcp` service. Choose **Verify and Save**. AltStore checks the record through the VPN before saving it to the TV's Keychain. Treat the record and its Base64 encoding as private credentials.
-6. To test installation with the helper off, add an HTTPS AltStore source containing a tvOS IPA signed for your Apple TV. Open its app page and select **Install Signed IPA** for that version. Confirm that the app appears on the Home Screen and opens.
+5. Look up the port from the TV's paired `_remotepairing._tcp` service. In Xcode's device window, download the AltStoreTV app container. Run the setup command to place the import files in its `AppData/Library/Caches` directory. Add the signing options from the next section if you plan to sign apps on Apple TV. [Xcode app container instructions](https://help.apple.com/xcode/mac/current/en.lproj/dev816c242e1.html)
+
+   ```sh
+   python3 AltStoreTV/prepare-setup.py \
+     --app-data "<container>.xcappdata/AppData" \
+     --pairing-record "<path>/atv_pairing_file.plist" \
+     --port "<paired-service-port>"
+   ```
+
+6. Replace the container on the Apple TV with the prepared copy. Connect LocalDevVPN with its default peer address. Open **Setup → Apple TV Pairing → Import from App Data**. AltStore verifies the pairing through the VPN before saving it to the TV's Keychain and removing the imported file. You can also enter the Base64 pairing record and port manually with **Verify and Save**. [LocalDevVPN for Apple TV](https://apps.apple.com/app/localdevvpn/id6755608044)
+7. To test installation with the helper off, add an HTTPS AltStore source containing a tvOS IPA signed for your Apple TV. Open its app page and select **Install Signed IPA** for that version. Confirm that the app appears on the Home Screen and opens.
 
 If the saved port stops responding, AltStore checks Bonjour for the pairing service on this Apple TV and retries the connection through LocalDevVPN using the saved pairing record.
 
 ### Sign on Apple TV with a development certificate
 
 1. Export your development certificate and private key as a PKCS#12 file. Obtain current tvOS development profiles issued by Apple for that certificate, your TV's device identifier, and the exact bundle identifiers of the apps and their extensions.
-2. Create `AltStoreSigning.plist` on the setup computer. Use byte data for `certificate` (the PKCS#12 file) and the entries of `profiles` (the mobileprovision files). Set `deviceIdentifier` to the Apple TV device identifier and include `certificatePassword` as a string if the PKCS#12 file needs one.
-3. In Xcode's device window, download the AltStoreTV app container from your Apple TV. Place the plist in the container's `AppData/Documents` directory and replace the container on the device. Open **Setup → Developer Signing → Import from App Data** in AltStore. The app saves the identity to the device's Keychain and removes the imported file. Keep the setup files with your other private signing credentials.
+2. Add `--certificate "<certificate>.p12"`, `--device-id "<Apple TV device identifier>"`, and `--profile "<profile>.mobileprovision"` to the setup command. Repeat `--profile` for each app or extension. The command prompts for the certificate password and writes `AltStoreSigning.plist` beside the pairing file.
+3. Replace the app container with both files in place. After importing the pairing, open **Setup → Developer Signing → Import from App Data**. AltStore saves the identity to the device's Keychain and removes the imported file. Keep the setup files with your other private signing credentials.
 4. Open a version in the AltStore catalog and choose **Sign and Install**. On-device signing uses the saved identity and profiles while they are valid.
 
 ### Renew profiles from Apple TV
 
 1. On the setup computer, register the Apple TV and the exact bundle IDs of the apps and their extensions with the Apple Developer team. Register the capabilities those apps need and use a development certificate from the same team.
-2. Add a `provisioningKey` dictionary to `AltStoreSigning.plist` with the team's `issuerID`, `keyID`, and `privateKeyPEM` (the text of the App Store Connect team key's `.p8` file). The key needs permission to read bundle IDs, certificates, and devices and to create profiles. Supply an empty `profiles` array if you intend to get all profiles from Apple. Import the file in **Developer Signing** as above. This route uses an Apple Developer Program team with access to the App Store Connect API.
+2. Along with `--certificate` and `--device-id`, pass `--team-key "<team key>.p8"`, `--issuer-id "<issuer ID>"`, and `--key-id "<key ID>"` to the setup command. The key needs permission to read bundle IDs, certificates, and devices and to create profiles. You can omit `--profile` when obtaining all profiles from Apple. Import the file in **Developer Signing** as above. This route uses an Apple Developer Program team with access to the App Store Connect API.
 3. In a catalog version's **Install** menu choose **Renew Profile and Install**. AltStore requests a tvOS development profile for each bundle ID and uses the saved certificate to sign and reinstall the app. It shows the earliest expiration across the app and its extensions after a successful install.
 4. Open **My Apps** to see the installed versions and their profile expiration dates. Apps installed with **Renew Profile and Install** support **Refresh** and **Refresh All**. Refresh downloads the same release and checks the source's checksum when available. Keep the release accessible at its original URL.
+5. To verify the one-time setup, shut down the setup computer before choosing **Renew Profile and Install**. Confirm the app opens from the Apple TV Home Screen. With the computer still off, use **Refresh** in **My Apps** and confirm AltStore reports success and the app opens again.
 
 Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
 

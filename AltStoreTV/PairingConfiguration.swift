@@ -1,8 +1,33 @@
 import Foundation
 
+enum SetupAppData {
+    static func file(named name: String) throws -> URL {
+        let fileManager = FileManager.default
+        let cache = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        let file = cache.appendingPathComponent(name)
+        if fileManager.fileExists(atPath: file.path) { return file }
+
+        // Earlier builds imported signing credentials from Documents.
+        if let documents = try? fileManager.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: false) {
+            let previousFile = documents.appendingPathComponent(name)
+            if fileManager.fileExists(atPath: previousFile.path) { return previousFile }
+        }
+        return file
+    }
+}
+
 struct PairingConfiguration: Codable, Equatable {
     let record: Data
     let port: UInt16
+
+    private enum CodingKeys: String, CodingKey {
+        case record, port
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(record: values.decode(Data.self, forKey: .record), port: values.decode(UInt16.self, forKey: .port))
+    }
 
     init(base64Record: String, port: UInt16) throws {
         let encoded = base64Record.filter { !$0.isWhitespace }
@@ -45,7 +70,7 @@ enum PairingConfigurationError: LocalizedError {
         case .invalidPort:
             return NSLocalizedString("Enter a pairing port between 1 and 65535.", comment: "Invalid pairing port")
         case .invalidRecord:
-            return NSLocalizedString("Enter a valid Apple TV RemotePairing record in Base64.", comment: "Invalid pairing record")
+            return NSLocalizedString("Provide a valid Apple TV RemotePairing record.", comment: "Invalid pairing record")
         }
     }
 }
