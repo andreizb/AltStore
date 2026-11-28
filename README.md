@@ -84,8 +84,10 @@ The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDev
      -- "<tv-ip>" "<manual-pairing-port>"
    ```
 
-5. Connect [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) on the TV with its default peer address. In AltStore, open **Setup → Apple TV Pairing**. Enter the Base64 encoding of `atv_pairing_file.plist` and the port from the TV's paired `_remotepairing._tcp` service. Choose **Verify and Save**. AltStore checks the record through the VPN before saving it to the TV's Keychain. Treat the record and its Base64 encoding as private credentials.
+5. Connect [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) on the TV with its default peer address. In AltStore, open **Setup → Apple TV Pairing** and enter the Base64 encoding of `atv_pairing_file.plist`. Choose **Detect Pairing Port** or enter the port from the TV's paired `_remotepairing._tcp` service. Choose **Verify and Save**. AltStore checks the record through the VPN before saving it to the TV's Keychain. Treat the record and its Base64 encoding as private credentials.
 6. To test installation with the helper off, add an HTTPS AltStore source containing a tvOS IPA signed for your Apple TV. Open its app page and select **Install Signed IPA** for that version. Confirm that the app appears on the Home Screen and opens.
+
+If the saved port stops responding, AltStore checks Bonjour for the pairing service on this Apple TV and retries the connection through LocalDevVPN using the saved pairing record.
 
 ### Sign on Apple TV with a development certificate
 

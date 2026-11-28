@@ -9,8 +9,8 @@ SWIFT_INCLUDE_PATHS[sdk=appletvsimulator*] = $(inherited) "$(SRCROOT)/build/idev
 LD_RUNPATH_SEARCH_PATHS = $(inherited) @executable_path/Frameworks
 CODE_SIGN_STYLE = Automatic
 GENERATE_INFOPLIST_FILE = YES
+INFOPLIST_FILE = AltStoreTV/Info.plist
 INFOPLIST_KEY_CFBundleDisplayName = AltStore
-INFOPLIST_KEY_NSLocalNetworkUsageDescription = AltStore connects to this Apple TV through LocalDevVPN to install and refresh apps.
 PRODUCT_NAME = $(TARGET_NAME)
 PRODUCT_BUNDLE_IDENTIFIER = com.rileytestut.AltStore.TV
 MARKETING_VERSION = 2.3.1

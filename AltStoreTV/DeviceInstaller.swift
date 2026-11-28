@@ -16,14 +16,22 @@ struct DeviceInstaller: Sendable {
     let pairingPort: UInt16
 
     func installSignedIPA(at fileURL: URL) async throws {
-        try await perform {
-            try install(fileURL)
+        do {
+            try await perform {
+                try install(fileURL, port: pairingPort)
+            }
+        } catch let error as DeviceInstallError {
+            guard case .connectionFailed = error,
+                  let port = await PairingPortDiscovery.localPort(excluding: pairingPort) else { throw error }
+            try await perform {
+                try install(fileURL, port: port)
+            }
         }
     }
 
     func verifyPairing() async throws {
         try await perform {
-            try withDevice { _, _ in }
+            try withDevice(port: pairingPort) { _, _ in }
         }
     }
 
@@ -36,7 +44,7 @@ struct DeviceInstaller: Sendable {
         }
     }
 
-    private func install(_ fileURL: URL) throws {
+    private func install(_ fileURL: URL, port: UInt16) throws {
         guard fileURL.isFileURL, fileURL.pathExtension.lowercased() == "ipa" else {
             throw DeviceInstallError.invalidPackage
         }
@@ -46,13 +54,13 @@ struct DeviceInstaller: Sendable {
             throw DeviceInstallError.invalidPackage
         }
 
-        try withDevice { adapter, handshake in
+        try withDevice(port: port) { adapter, handshake in
             try install(from: input, firstChunk: firstChunk, adapter: adapter, handshake: handshake)
         }
     }
 
-    private func withDevice(_ operation: (OpaquePointer, OpaquePointer) throws -> Void) throws {
-        guard !pairingRecord.isEmpty, pairingPort != 0 else {
+    private func withDevice(port: UInt16, _ operation: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+        guard !pairingRecord.isEmpty, port != 0 else {
             throw DeviceInstallError.invalidPairing
         }
 
@@ -69,7 +77,7 @@ struct DeviceInstaller: Sendable {
         address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         #endif
         address.sin_family = sa_family_t(AF_INET)
-        address.sin_port = pairingPort.bigEndian
+        address.sin_port = port.bigEndian
         inet_pton(AF_INET, Self.host, &address.sin_addr)
 
         var adapter: OpaquePointer?
@@ -78,14 +86,18 @@ struct DeviceInstaller: Sendable {
             if let handshake { rsd_handshake_free(handshake) }
             if let adapter { adapter_free(adapter) }
         }
-        try withUnsafePointer(to: &address) { address in
-            try address.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { endpoint in
+        let connectionError = withUnsafePointer(to: &address) { address in
+            address.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { endpoint in
                 // The tvOS build only verifies the stored record. A revoked record fails here.
-                try Self.check(tunnel_create_rppairing(
+                tunnel_create_rppairing(
                     endpoint, idevice_socklen_t(MemoryLayout<sockaddr_in>.size), "AltStore",
                     pairing, nil, nil, &adapter, &handshake
-                ))
+                )
             }
+        }
+        if let error = connectionError {
+            defer { idevice_error_free(error) }
+            throw DeviceInstallError.connectionFailed(error.pointee.code, error.pointee.sub_code)
         }
         guard let adapter, let handshake else { throw DeviceInstallError.unavailable }
         try operation(adapter, handshake)
@@ -136,6 +148,7 @@ private enum DeviceInstallError: LocalizedError {
     case invalidPackage
     case invalidPairing
     case unavailable
+    case connectionFailed(Int32, Int32)
     case serviceFailed(Int32, Int32)
 
     var errorDescription: String? {
@@ -146,6 +159,9 @@ private enum DeviceInstallError: LocalizedError {
             return NSLocalizedString("Set up Apple TV pairing before installing apps.", comment: "Missing TV pairing")
         case .unavailable:
             return NSLocalizedString("The Apple TV installation service is unavailable.", comment: "Device service error")
+        case .connectionFailed(let code, let subcode):
+            let format = NSLocalizedString("Could not connect to the paired Apple TV (%d, %d).", comment: "Device connection error")
+            return String(format: format, code, subcode)
         case .serviceFailed(let code, let subcode):
             let format = NSLocalizedString("The Apple TV installation service failed (%d, %d).", comment: "Device service error codes")
             return String(format: format, code, subcode)

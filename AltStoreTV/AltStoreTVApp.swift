@@ -87,6 +87,7 @@ private struct PairingSettingsView: View {
     @State private var port = ""
     @State private var errorMessage: String?
     @State private var confirmRemoval = false
+    @State private var detectingPort = false
 
     var body: some View {
         List {
@@ -99,18 +100,23 @@ private struct PairingSettingsView: View {
                 SecureField("Base64 pairing record", text: $record)
                     .disabled(pendingPairing != nil)
                 TextField("Pairing port", text: $port)
-                    .disabled(pendingPairing != nil)
+                    .disabled(pendingPairing != nil || detectingPort)
+                Button("Detect Pairing Port") { detectingPort = true }
+                    .disabled(pendingPairing != nil || detectingPort)
                 Button("Verify and Save", action: verifyAndSave)
-                    .disabled(pendingPairing != nil || port.isEmpty || (record.isEmpty && savedPairing == nil))
+                    .disabled(pendingPairing != nil || detectingPort || port.isEmpty || (record.isEmpty && savedPairing == nil))
                 if pendingPairing != nil {
                     ProgressView("Verifying pairing")
+                }
+                if detectingPort {
+                    ProgressView("Detecting pairing port")
                 }
                 if let errorMessage {
                     Text(errorMessage).foregroundStyle(.secondary)
                 }
                 if savedPairing != nil {
                     Button("Forget Pairing", role: .destructive) { confirmRemoval = true }
-                        .disabled(pendingPairing != nil)
+                        .disabled(pendingPairing != nil || detectingPort)
                 }
             }
         }
@@ -121,6 +127,18 @@ private struct PairingSettingsView: View {
                 port = savedPairing.map { String($0.port) } ?? ""
             } catch {
                 errorMessage = error.localizedDescription
+            }
+        }
+        .task(id: detectingPort) {
+            guard detectingPort else { return }
+            defer { detectingPort = false }
+            errorMessage = nil
+            let discovered = await PairingPortDiscovery.localPort()
+            guard !Task.isCancelled else { return }
+            if let discovered {
+                port = String(discovered)
+            } else {
+                errorMessage = String(localized: "No pairing port found on this Apple TV. Enter the port from your setup computer.")
             }
         }
         .task(id: pendingPairing) {
