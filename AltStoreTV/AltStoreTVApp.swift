@@ -5,6 +5,7 @@ import SwiftUI
 @main
 struct AltStoreTVApp: App {
     private static let refreshTask = "io.altstore.tvos.refresh"
+    private static let refreshRetryInterval: TimeInterval = 15 * 60
 
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage("backgroundRefresh") private var backgroundRefresh = false
@@ -39,7 +40,9 @@ struct AltStoreTVApp: App {
 
     private func scheduleRefresh() {
         do {
-            try BGTaskScheduler.shared.submit(BGAppRefreshTaskRequest(identifier: Self.refreshTask))
+            let request = BGAppRefreshTaskRequest(identifier: Self.refreshTask)
+            request.earliestBeginDate = Date().addingTimeInterval(Self.refreshRetryInterval)
+            try BGTaskScheduler.shared.submit(request)
         } catch {
             backgroundRefreshStatus = error.localizedDescription
         }
@@ -55,10 +58,14 @@ struct AltStoreTVApp: App {
 
     @MainActor
     private func refreshWhenConnected() async {
-        while !Task.isCancelled && library.needsAutomaticRefresh() {
-            if !library.isBusy && PairingPortDiscovery.hasLocalDevVPNInterface {
+        let clock = ContinuousClock()
+        var retryAt = clock.now
+        while !Task.isCancelled {
+            if !PairingPortDiscovery.hasLocalDevVPNInterface {
+                retryAt = clock.now
+            } else if !library.isBusy && clock.now >= retryAt && library.needsAutomaticRefresh() {
                 await refreshAutomatically()
-                return
+                retryAt = clock.now.advanced(by: .seconds(Self.refreshRetryInterval))
             }
             do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
@@ -66,30 +73,33 @@ struct AltStoreTVApp: App {
 
     @MainActor
     private func refreshAutomatically() async {
-        var altStoreError: String?
-        if library.needsAltStoreRefresh() {
+        guard !library.isBusy, !Task.isCancelled else { return }
+        var messages: [String] = []
+        let due = library.appsDueForRefresh()
+        if !due.isEmpty {
             do {
-                try await library.refreshAltStore()
-                backgroundRefreshStatus = String(localized: "AltStore refreshed. Reopen it to check the new expiration date.")
-                return
+                let result = try await library.refresh(due, automatic: true)
+                let count = result.total - result.failures.count
+                messages.append(String(localized: "Refreshed \(count) of \(result.total) apps."))
+                if !result.failures.isEmpty {
+                    messages.append(String(localized: "See Refresh Attempts for details."))
+                }
             } catch {
-                guard !Task.isCancelled else { return }
-                altStoreError = error.localizedDescription
-                backgroundRefreshStatus = error.localizedDescription
+                messages.append(String(localized: "Automatic app refresh failed. See Refresh Attempts for details."))
             }
         }
 
-        let due = library.appsDueForRefresh()
-        guard !due.isEmpty else { return }
-        do {
-            let result = try await library.refresh(due)
-            let count = result.total - result.failures.count
-            let detail = altStoreError ?? result.failures.sorted(by: { $0.key < $1.key }).first?.value
-            backgroundRefreshStatus = detail.map { String(localized: "Refreshed \(count) of \(result.total) apps. \($0)") }
-                ?? String(localized: "Automatically refreshed \(count) apps.")
-        } catch {
-            guard !Task.isCancelled else { return }
-            backgroundRefreshStatus = error.localizedDescription
+        guard !Task.isCancelled else { return }
+        if !messages.isEmpty { backgroundRefreshStatus = messages.joined(separator: " ") }
+        // Replacing AltStore can terminate this process, so finish refreshing other apps first.
+        if library.needsAltStoreRefresh(), PairingPortDiscovery.hasLocalDevVPNInterface {
+            do {
+                try await library.refreshAltStore(automatic: true)
+                messages.append(String(localized: "AltStore refreshed. Reopen it to check the new expiration date."))
+            } catch {
+                messages.append(String(localized: "AltStore refresh failed. See Refresh Attempts for details."))
+            }
+            if !Task.isCancelled { backgroundRefreshStatus = messages.joined(separator: " ") }
         }
     }
 }
@@ -153,6 +163,10 @@ private struct StoreView: View {
                         }
                     } footer: {
                         Text("Requires LocalDevVPN. AltStore may close when it refreshes itself.")
+                    }
+                    Section("Diagnostics") {
+                        NavigationLink("Refresh Attempts") { ActivityView(mode: .refreshAttempts) }
+                        NavigationLink("Error Log") { ActivityView(mode: .errorLog) }
                     }
                 }
                 .navigationTitle("Settings")
@@ -219,6 +233,7 @@ private struct PairingSettingsView: View {
         let file: URL?
     }
 
+    @EnvironmentObject private var library: AppLibrary
     @State private var savedPairing: PairingConfiguration?
     @State private var pendingPairing: Verification?
     @State private var record = ""
@@ -302,6 +317,7 @@ private struct PairingSettingsView: View {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
+                library.recordFailure(.pairing, error: error)
                 errorMessage = error.localizedDescription
             }
         }

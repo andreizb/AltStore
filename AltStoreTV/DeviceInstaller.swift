@@ -31,6 +31,46 @@ struct DeviceInstaller: Sendable {
         }
     }
 
+    func installedApps(matching identifiers: Set<String>) async throws -> Set<String> {
+        guard !identifiers.isEmpty else { return [] }
+        return try await withPairingPort { port in
+            try withDevice(port: port) { adapter, handshake in
+                try withInstallationProxy(adapter, handshake) { client in
+                    let options = plist_new_dict()
+                    defer { plist_free(options) }
+                    let attributes = plist_new_array()
+                    plist_array_append_item(attributes, plist_new_string("CFBundleIdentifier"))
+                    plist_dict_set_item(options, "ReturnAttributes", attributes)
+                    plist_dict_set_item(options, "ApplicationType", plist_new_string("User"))
+
+                    var result: UnsafeMutablePointer<plist_t?>?
+                    var count = 0
+                    try Self.check(installation_proxy_browse(client, options, &result, &count))
+                    defer { idevice_plist_array_free(result, UInt(count)) }
+                    guard count > 0 else { return [] }
+                    guard let result else { throw DeviceInstallError.invalidAppList }
+
+                    var found = Set<String>()
+                    for index in 0..<count {
+                        guard let app = result[index], plist_get_node_type(app) == PLIST_DICT,
+                              let identifier = plist_dict_get_item(app, "CFBundleIdentifier") else {
+                            throw DeviceInstallError.invalidAppList
+                        }
+                        var length: UInt64 = 0
+                        guard let bytes = plist_get_string_ptr(identifier, &length), let size = Int(exactly: length),
+                              let name = String(bytes: UnsafeRawBufferPointer(start: bytes, count: size), encoding: .utf8),
+                              !name.isEmpty else {
+                            throw DeviceInstallError.invalidAppList
+                        }
+                        let key = name.lowercased()
+                        if identifiers.contains(key) { found.insert(key) }
+                    }
+                    return found
+                }
+            }
+        }
+    }
+
     func verifyPairing() async throws -> UInt16 {
         try await withPairingPort { port in
             try withDevice(port: port) { _, handshake in
@@ -80,7 +120,7 @@ struct DeviceInstaller: Sendable {
         }
     }
 
-    private func withDevice(port: UInt16, _ operation: (OpaquePointer, OpaquePointer) throws -> Void) throws {
+    private func withDevice<Value>(port: UInt16, _ operation: (OpaquePointer, OpaquePointer) throws -> Value) throws -> Value {
         guard !pairingRecord.isEmpty, port != 0 else {
             throw DeviceInstallError.invalidPairing
         }
@@ -121,7 +161,7 @@ struct DeviceInstaller: Sendable {
             throw DeviceInstallError.connectionFailed(error.pointee.code, error.pointee.sub_code)
         }
         guard let adapter, let handshake else { throw DeviceInstallError.unavailable }
-        try operation(adapter, handshake)
+        return try operation(adapter, handshake)
     }
 
     private func install(from input: FileHandle, firstChunk: Data, adapter: OpaquePointer, handshake: OpaquePointer) throws {
@@ -156,12 +196,14 @@ struct DeviceInstaller: Sendable {
         }
     }
 
-    private func withInstallationProxy(_ adapter: OpaquePointer, _ handshake: OpaquePointer, _ operation: (OpaquePointer) throws -> Void) throws {
+    private func withInstallationProxy<Value>(
+        _ adapter: OpaquePointer, _ handshake: OpaquePointer, _ operation: (OpaquePointer) throws -> Value
+    ) throws -> Value {
         var client: OpaquePointer?
         defer { if let client { installation_proxy_client_free(client) } }
         try Self.check(installation_proxy_connect_rsd(adapter, handshake, &client))
         guard let client else { throw DeviceInstallError.unavailable }
-        try operation(client)
+        return try operation(client)
     }
 
     private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?) throws {
@@ -171,15 +213,16 @@ struct DeviceInstaller: Sendable {
     }
 }
 
-private enum InstallationService: String, CaseIterable {
+enum InstallationService: String, CaseIterable {
     case fileTransfer = "com.apple.afc.shim.remote"
     case installation = "com.apple.mobile.installation_proxy.shim.remote"
 }
 
-private enum DeviceInstallError: LocalizedError {
+enum DeviceInstallError: LocalizedError {
     case invalidPackage
     case invalidPairing
     case unavailable
+    case invalidAppList
     case missingService(InstallationService)
     case connectionFailed(Int32, Int32)
     case serviceFailed(Int32, Int32)
@@ -192,6 +235,8 @@ private enum DeviceInstallError: LocalizedError {
             return NSLocalizedString("Set up Apple TV pairing before installing apps.", comment: "Missing TV pairing")
         case .unavailable:
             return NSLocalizedString("The Apple TV installation service is unavailable.", comment: "Device service error")
+        case .invalidAppList:
+            return NSLocalizedString("Apple TV returned an incomplete list of installed apps.", comment: "Installed app check error")
         case .missingService(.fileTransfer):
             return NSLocalizedString("Pairing connected, but this Apple TV did not advertise its file transfer service.", comment: "Pairing setup check")
         case .missingService(.installation):

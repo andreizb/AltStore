@@ -23,7 +23,8 @@ mkdir "$source_dir"
 revision="$(git -C "$repo_root" rev-parse HEAD:Dependencies/idevice)"
 git -C "$idevice_root" archive "$revision" | tar -xf - -C "$source_dir"
 GIT_CEILING_DIRECTORIES="$artifact_dir" git -C "$source_dir" apply --unidiff-zero \
-    "$repo_root/AltStoreTV/idevice-verify-existing-pairing.patch"
+    "$repo_root/AltStoreTV/idevice-verify-existing-pairing.patch" \
+    "$repo_root/AltStoreTV/idevice-validate-app-browse.patch"
 
 build_library() {
     local target="$1"

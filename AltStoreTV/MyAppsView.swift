@@ -4,6 +4,7 @@ struct MyAppsView: View {
     private enum RefreshRequest: Equatable {
         case apps([String])
         case altStore
+        case checkInstalled
     }
 
     @EnvironmentObject private var library: AppLibrary
@@ -48,6 +49,13 @@ struct MyAppsView: View {
                 Button("Refresh All Apps", systemImage: "arrow.clockwise") { refreshRequest = .apps(refreshable) }
                     .disabled(library.isBusy || refreshRequest != nil)
             }
+            if !library.apps.isEmpty {
+                Button("Check Installed Apps", systemImage: "checkmark.circle") { refreshRequest = .checkInstalled }
+                    .disabled(library.isBusy || refreshRequest != nil)
+            }
+            if refreshRequest == .checkInstalled {
+                ProgressView("Checking Apple TV")
+            }
             if let status {
                 Text(status).foregroundStyle(.secondary)
             }
@@ -65,6 +73,8 @@ struct MyAppsView: View {
                         Spacer()
                         if library.activeApp == app.id {
                             ProgressView()
+                        } else if library.isInstalledOnDevice(app) == false {
+                            Text("Missing from Apple TV")
                         } else if catalogs.update(for: app) != nil {
                             Text("Update Available")
                         }
@@ -93,6 +103,10 @@ struct MyAppsView: View {
                     try await library.refreshAltStore()
                     try Task.checkCancellation()
                     status = String(localized: "Reopen AltStore to check the new expiration date.")
+                case .checkInstalled:
+                    let count = try await library.checkInstalledApps()
+                    try Task.checkCancellation()
+                    status = String(localized: "Found \(count) of \(library.apps.count) apps on this Apple TV.")
                 }
             } catch {
                 guard !Task.isCancelled else { return }
@@ -129,7 +143,7 @@ struct MyAppsView: View {
 }
 
 private struct InstalledAppView: View {
-    private enum Action: Equatable { case refresh, update, remove }
+    private enum Action: Equatable { case refresh, update, reinstall, remove }
 
     @EnvironmentObject private var library: AppLibrary
     @EnvironmentObject private var catalogs: CatalogLibrary
@@ -140,22 +154,27 @@ private struct InstalledAppView: View {
     let identifier: String
 
     private var app: InstalledApp? { library.apps.first { $0.id == identifier } }
+    private var needsReinstall: Bool { app.map { library.isInstalledOnDevice($0) == false } ?? false }
 
     var body: some View {
         List {
             if let app {
-                Section("Installed Version") {
+                Section(needsReinstall ? "Last Installed Version" : "Installed Version") {
                     Text(app.version.version)
                     if let expiration = app.expiration {
                         Text("Provisioning expires \(expiration.formatted(date: .abbreviated, time: .omitted)).")
                     }
                 }
                 Section {
+                    if needsReinstall {
+                        Button("Reinstall") { action = .reinstall }
+                            .disabled(library.isBusy || action != nil)
+                    }
                     if let update = catalogs.update(for: app) {
                         Button("Update to \(update.version.version)") { action = .update }
                             .disabled(library.isBusy || action != nil)
                     }
-                    if app.canRefresh {
+                    if app.canRefresh && !needsReinstall {
                         Button("Refresh") { action = .refresh }.disabled(library.isBusy || action != nil)
                     }
                     Button("Remove App", role: .destructive) { confirmRemoval = true }
@@ -186,6 +205,10 @@ private struct InstalledAppView: View {
                     _ = try await library.install(update.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
                                                   method: app.method, sourceURL: update.sourceURL)
                     message = String(localized: "App updated.")
+                case .reinstall:
+                    _ = try await library.install(app.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                                                  method: app.method, sourceURL: app.sourceURL)
+                    message = String(localized: "App reinstalled.")
                 case .remove:
                     try await library.remove(identifier)
                     dismiss()

@@ -1,0 +1,79 @@
+diff --git a/idevice/src/services/installation_proxy.rs b/idevice/src/services/installation_proxy.rs
+--- a/idevice/src/services/installation_proxy.rs
++++ b/idevice/src/services/installation_proxy.rs
+@@ -9 +8,0 @@
+-use tracing::warn;
+@@ -382,3 +381,13 @@
+-            if let Some(list) = res.remove("CurrentList").and_then(|x| x.into_array()) {
+-                for v in list.into_iter() {
+-                    values.push(v);
++            if let Some(error) = res.get("ErrorDescription") {
++                let message = error.as_string().unwrap_or("unknown browse error");
++                return Err(InstallationProxyError::OperationFailed(message.to_owned()).into());
++            }
++
++            let complete = res.get("Status").and_then(plist::Value::as_string) == Some("Complete");
++            match res.remove("CurrentList") {
++                Some(plist::Value::Array(list)) => values.extend(list),
++                None if complete => {}
++                _ => {
++                    return Err(IdeviceError::UnexpectedResponse(
++                        "missing or malformed CurrentList in Browse response".into(),
++                    ));
+@@ -386,9 +395,4 @@
+-            } else {
+-                warn!("browse didn't contain current list");
+-                break;
+-            }
+-
+-            if let Some(status) = res.get("Status").and_then(|x| x.as_string())
+-                && status == "Complete"
+-            {
+-                break;
++            }
++
++            if complete {
++                return Ok(values);
+@@ -397 +400,0 @@
+-        Ok(values)
+diff --git a/ffi/src/installation_proxy.rs b/ffi/src/installation_proxy.rs
+--- a/ffi/src/installation_proxy.rs
++++ b/ffi/src/installation_proxy.rs
+@@ -594 +594 @@
+-/// * [`out_result`] - On success, will be set to point to a newly allocated array of PlistRef
++/// * [`out_result`] - On success, a newly allocated array. Free it with `idevice_plist_array_free`.
+@@ -624,5 +624,11 @@
+-        unsafe { &mut *client }.0.browse(options).await.map(|apps| {
+-            apps.into_iter()
+-                .map(|v| PlistWrapper::new_node(v).into_ptr())
+-                .collect()
+-        })
++        let apps = tokio::time::timeout(
++            std::time::Duration::from_secs(20),
++            unsafe { &mut *client }.0.browse(options),
++        )
++        .await
++        .map_err(|_| IdeviceError::Timeout)??;
++
++        Ok(apps
++            .into_iter()
++            .map(|v| PlistWrapper::new_node(v).into_ptr())
++            .collect())
+diff --git a/ffi/src/lib.rs b/ffi/src/lib.rs
+--- a/ffi/src/lib.rs
++++ b/ffi/src/lib.rs
+@@ -494,3 +494,3 @@
+-        let data = unsafe { std::slice::from_raw_parts(plists, len) };
+-        for x in data {
+-            unsafe { plist_ffi::creation::plist_free((*x) as *mut PlistWrapper) };
++        let data = unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(plists, len)) };
++        for &item in data.iter() {
++            unsafe { plist_ffi::creation::plist_free(item as *mut PlistWrapper) };
+diff --git a/ffi/src/dvt/application_listing.rs b/ffi/src/dvt/application_listing.rs
+--- a/ffi/src/dvt/application_listing.rs
++++ b/ffi/src/dvt/application_listing.rs
+@@ -79 +79 @@
+-            let mut ptrs: Vec<plist_t> = apps
++            let mut ptrs: Box<[plist_t]> = apps
+@@ -85 +84,0 @@
+-            ptrs.shrink_to_fit();
