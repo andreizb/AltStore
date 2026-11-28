@@ -63,7 +63,7 @@ AltStore and AltServer are both fairly straightforward to compile and run if you
 
 ## tvOS development build
 
-The `AltStoreTV` target currently browses AltStore sources and can verify and save a pairing record over LocalDevVPN. Signing, installation from the catalog, and refresh are still in development.
+The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDevVPN, and can submit an already signed tvOS IPA for installation. On-device signing and refresh are still in development. This workflow still needs verification on Apple TV hardware.
 
 1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport.
 
@@ -85,6 +85,7 @@ The `AltStoreTV` target currently browses AltStore sources and can verify and sa
    ```
 
 5. Connect [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) on the TV with its default peer address. In AltStore, open **Setup → Apple TV Pairing**. Enter the Base64 encoding of `atv_pairing_file.plist` and the port from the TV's paired `_remotepairing._tcp` service. Choose **Verify and Save**. AltStore checks the record through the VPN before saving it to the TV's Keychain. Treat the record and its Base64 encoding as private credentials.
+6. To test installation with the helper off, add an HTTPS AltStore source containing a tvOS IPA signed for your Apple TV. Open its app page and select **Install Signed IPA** for that version. Confirm that the app appears on the Home Screen and opens.
 
 ## Licensing
 

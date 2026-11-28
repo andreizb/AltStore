@@ -301,6 +301,10 @@ private struct CatalogView: View {
 
 private struct AppDetailsView: View {
     let app: SourceCatalog.App
+    @State private var selectedVersion: Int?
+    @State private var installingVersion: Int?
+    @State private var confirmInstall = false
+    @State private var installStatus: String?
 
     var body: some View {
         List {
@@ -323,11 +327,56 @@ private struct AppDetailsView: View {
             if !app.versions.isEmpty {
                 Section("Versions") {
                     ForEach(app.versions.indices, id: \.self) { index in
-                        Text(app.versions[index].version)
+                        let version = app.versions[index]
+                        if version.downloadURL != nil {
+                            Button {
+                                selectedVersion = index
+                                confirmInstall = true
+                            } label: {
+                                HStack {
+                                    Text(version.version)
+                                    Spacer()
+                                    Text("Install Signed IPA")
+                                }
+                            }
+                            .disabled(installingVersion != nil)
+                        } else {
+                            Text(version.version)
+                        }
                     }
                 }
             }
+            if installingVersion != nil {
+                ProgressView("Installing")
+            }
+            if let installStatus {
+                Text(installStatus).foregroundStyle(.secondary)
+            }
         }
         .navigationTitle(app.name)
+        .alert("Install Signed IPA?", isPresented: $confirmInstall) {
+            Button("Install") {
+                installStatus = nil
+                installingVersion = selectedVersion
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This version needs to be signed for your Apple TV.")
+        }
+        .task(id: installingVersion) {
+            guard let index = installingVersion else { return }
+            defer { installingVersion = nil }
+            do {
+                guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
+                try await CatalogInstaller.installSignedIPA(
+                    app.versions[index], bundleIdentifier: app.bundleIdentifier, pairing: pairing
+                )
+                try Task.checkCancellation()
+                installStatus = String(localized: "App installed.")
+            } catch {
+                guard !Task.isCancelled else { return }
+                installStatus = error.localizedDescription
+            }
+        }
     }
 }

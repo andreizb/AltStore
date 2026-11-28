@@ -13,6 +13,9 @@
 		F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000010 /* IDevice.xcframework */; };
 		F42A17C10000000000000012 /* PairingConfiguration.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000013 /* PairingConfiguration.swift */; };
 		F42A17C10000000000000014 /* PairingKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000015 /* PairingKeychain.swift */; };
+		F42A17C10000000000000016 /* IPAPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000017 /* IPAPackage.swift */; };
+		F42A17C10000000000000018 /* CatalogInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000019 /* CatalogInstaller.swift */; };
+		F42A17C1000000000000001A /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C1000000000000001B /* ZIPFoundation */; };
 		A1D014260001000000000001 /* RemoteAnisetteDataFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */; };
 		2A77E3D272F3D92436FAC272 /* Pods_AltStore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C9EEAA842DA87A88A870053B /* Pods_AltStore.framework */; };
 		82D6ED8A2EEA137A009DC668 /* TaskGroup+Collated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D6ED892EEA137A009DC668 /* TaskGroup+Collated.swift */; };
@@ -870,6 +873,8 @@
 		F42A17C10000000000000010 /* IDevice.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = IDevice.xcframework; path = build/idevice-tvos/IDevice.xcframework; sourceTree = SOURCE_ROOT; };
 		F42A17C10000000000000013 /* PairingConfiguration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingConfiguration.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000015 /* PairingKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingKeychain.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000017 /* IPAPackage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPAPackage.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000019 /* CatalogInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogInstaller.swift; sourceTree = "<group>"; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
 		11611D46F8A7C8B928E8156B /* Pods-AltServer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.debug.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.debug.xcconfig"; sourceTree = "<group>"; };
 		589BA531D903B28F292063E5 /* Pods-AltServer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.release.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.release.xcconfig"; sourceTree = "<group>"; };
@@ -1378,6 +1383,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */,
+				F42A17C1000000000000001A /* ZIPFoundation in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1497,6 +1503,8 @@
 				F42A17C10000000000000010 /* IDevice.xcframework */,
 				F42A17C10000000000000013 /* PairingConfiguration.swift */,
 				F42A17C10000000000000015 /* PairingKeychain.swift */,
+				F42A17C10000000000000017 /* IPAPackage.swift */,
+				F42A17C10000000000000019 /* CatalogInstaller.swift */,
 			);
 			path = AltStoreTV;
 			sourceTree = "<group>";
@@ -2768,6 +2776,9 @@
 			buildRules = ();
 			dependencies = ();
 			name = AltStoreTV;
+			packageProductDependencies = (
+				F42A17C1000000000000001B /* ZIPFoundation */,
+			);
 			productName = AltStoreTV;
 			productReference = F42A17C10000000000000005 /* AltStoreTV.app */;
 			productType = "com.apple.product-type.application";
@@ -3063,6 +3074,7 @@
 			);
 			mainGroup = BFD247612284B9A500981D42;
 			packageReferences = (
+				F42A17C1000000000000001C /* XCRemoteSwiftPackageReference "ZIPFoundation" */,
 				D58D5F2C26DFE68E00E55E38 /* XCRemoteSwiftPackageReference "LaunchAtLogin" */,
 				D5FB7A2C2AA2859400EF863D /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
 				D535CEE62BE95D4C00F96119 /* XCRemoteSwiftPackageReference "SwiftClient" */,
@@ -3487,6 +3499,8 @@
 				F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */,
 				F42A17C10000000000000012 /* PairingConfiguration.swift in Sources */,
 				F42A17C10000000000000014 /* PairingKeychain.swift in Sources */,
+				F42A17C10000000000000016 /* IPAPackage.swift in Sources */,
+				F42A17C10000000000000018 /* CatalogInstaller.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -4988,6 +5002,14 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
+		F42A17C1000000000000001C /* XCRemoteSwiftPackageReference "ZIPFoundation" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/weichsel/ZIPFoundation.git";
+			requirement = {
+				kind = exactVersion;
+				version = 0.9.21;
+			};
+		};
 		823E33C93059B78900EBB2DE /* XCRemoteSwiftPackageReference "AnisetteKit" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/altstoreio/AnisetteKit";
@@ -5031,6 +5053,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		F42A17C1000000000000001B /* ZIPFoundation */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F42A17C1000000000000001C /* XCRemoteSwiftPackageReference "ZIPFoundation" */;
+			productName = ZIPFoundation;
+		};
 		823E33CA3059B78900EBB2DE /* AnisetteKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 823E33C93059B78900EBB2DE /* XCRemoteSwiftPackageReference "AnisetteKit" */;

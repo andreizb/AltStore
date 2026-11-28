@@ -58,7 +58,7 @@ struct SourceCatalog: Decodable {
 
         private enum CodingKeys: String, CodingKey {
             case name, bundleIdentifier, developerName, localizedDescription, iconURL, versions
-            case version, downloadURL
+            case version, downloadURL, sha256
         }
 
         init(from decoder: Decoder) throws {
@@ -73,7 +73,8 @@ struct SourceCatalog: Decodable {
                 versions = releases
             } else if let number = try container.decodeIfPresent(String.self, forKey: .version) {
                 let downloadURL = try container.decodeIfPresent(URL.self, forKey: .downloadURL)
-                versions = [Version(version: number, downloadURL: downloadURL)]
+                let sha256 = try container.decodeIfPresent(String.self, forKey: .sha256)
+                versions = [Version(version: number, downloadURL: downloadURL, sha256: sha256)]
             } else {
                 versions = []
             }
@@ -83,6 +84,7 @@ struct SourceCatalog: Decodable {
     struct Version: Decodable {
         let version: String
         let downloadURL: URL?
+        let sha256: String?
     }
 }
 

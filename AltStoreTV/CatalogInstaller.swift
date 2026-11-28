@@ -1,0 +1,67 @@
+import Foundation
+
+enum CatalogInstaller {
+    static func installSignedIPA(
+        _ version: SourceCatalog.Version, bundleIdentifier: String, pairing: PairingConfiguration
+    ) async throws {
+        guard let source = version.downloadURL, accepts(source) else {
+            throw CatalogInstallError.invalidDownloadURL
+        }
+
+        let (download, response) = try await URLSession.shared.download(from: source)
+        let fileManager = FileManager.default
+        defer { try? fileManager.removeItem(at: download) }
+        guard let response = response as? HTTPURLResponse, (200..<300).contains(response.statusCode),
+              let finalURL = response.url, accepts(finalURL) else {
+            throw CatalogInstallError.downloadFailed
+        }
+
+        let archive = fileManager.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString).appendingPathExtension("ipa")
+        try fileManager.moveItem(at: download, to: archive)
+        defer { try? fileManager.removeItem(at: archive) }
+
+        try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+        try Task.checkCancellation()
+        let installer = DeviceInstaller(pairingRecord: pairing.record, pairingPort: pairing.port)
+        try await installer.installSignedIPA(at: archive)
+    }
+
+    private static func accepts(_ url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return false }
+        return parts.scheme?.lowercased() == "https" && !(parts.host ?? "").isEmpty &&
+            parts.user == nil && parts.password == nil
+    }
+}
+
+enum CatalogInstallError: LocalizedError {
+    case missingPairing
+    case invalidDownloadURL
+    case downloadFailed
+    case invalidChecksum
+    case invalidIPA
+    case wrongPlatform
+    case wrongBundle
+    case missingSignature
+
+    var errorDescription: String? {
+        switch self {
+        case .missingPairing:
+            return NSLocalizedString("Verify your pairing in Setup before installing apps.", comment: "Install needs pairing")
+        case .invalidDownloadURL:
+            return NSLocalizedString("This version needs an HTTPS download URL.", comment: "Invalid IPA download URL")
+        case .downloadFailed:
+            return NSLocalizedString("The server did not return an IPA over HTTPS.", comment: "IPA download error")
+        case .invalidChecksum:
+            return NSLocalizedString("The IPA checksum differs from the source.", comment: "IPA hash mismatch")
+        case .invalidIPA:
+            return NSLocalizedString("Could not read the app information in this IPA.", comment: "IPA format error")
+        case .wrongPlatform:
+            return NSLocalizedString("This IPA does not target an Apple TV device.", comment: "IPA platform mismatch")
+        case .wrongBundle:
+            return NSLocalizedString("The app in this IPA differs from the app listed in the source.", comment: "IPA bundle ID mismatch")
+        case .missingSignature:
+            return NSLocalizedString("This IPA needs a signature and provisioning profile for your Apple TV.", comment: "IPA signature missing")
+        }
+    }
+}
