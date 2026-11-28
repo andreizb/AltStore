@@ -30,13 +30,21 @@ struct SourceCatalog: Decodable, Sendable {
     }
 
     static func fetch(from url: URL, session: URLSession = .shared) async throws -> SourceCatalog {
+        try await fetchPayload(from: url, session: session)
+    }
+
+    fileprivate static func fetchPayload<Payload: Decodable>(from url: URL, session: URLSession) async throws -> Payload {
+        guard isHTTPSAddress(url) else { throw SourceError.invalidURL }
         let (data, response) = try await session.data(from: url)
         guard let response = response as? HTTPURLResponse,
-              (200..<300).contains(response.statusCode),
-              response.url?.scheme?.lowercased() == "https"
+              (200..<300).contains(response.statusCode), let address = response.url, isHTTPSAddress(address)
         else { throw SourceError.invalidResponse }
 
-        return try JSONDecoder().decode(SourceCatalog.self, from: data)
+        return try JSONDecoder().decode(Payload.self, from: data)
+    }
+
+    private static func isHTTPSAddress(_ url: URL) -> Bool {
+        url.scheme?.lowercased() == "https" && Self.url(from: url.absoluteString) != nil
     }
 
     static func url(from input: String) -> URL? {
@@ -269,6 +277,44 @@ struct SourceCatalog: Decodable, Sendable {
                 url = try decoder.container(keyedBy: CodingKeys.self).decode(URL.self, forKey: .imageURL)
             }
         }
+    }
+}
+
+struct SourceDirectory: Decodable, Sendable {
+    struct Recommendation: Identifiable, Sendable {
+        let identifier: String
+        let url: URL
+        var id: URL { url }
+    }
+
+    private struct Entry: Decodable, Sendable {
+        let identifier: String
+        let sourceURL: URL?
+
+        var address: URL? {
+            guard let sourceURL, sourceURL.scheme?.lowercased() == "https" else { return nil }
+            return SourceCatalog.url(from: sourceURL.absoluteString)
+        }
+    }
+
+    private static let url = URL(string: "https://cdn.altstore.io/file/altstore/altstore/sources.json")!
+    private let trusted: [Entry]?
+    private let blocked: [Entry]?
+
+    var recommendations: [Recommendation] {
+        let excludedIdentifiers = Set((blocked ?? []).map { $0.identifier.lowercased() })
+        let excludedURLs = Set((blocked ?? []).compactMap { $0.address?.absoluteString.lowercased() })
+        var seen = Set<URL>()
+        return (trusted ?? []).compactMap { entry in
+            guard let url = entry.address, !excludedIdentifiers.contains(entry.identifier.lowercased()),
+                  !excludedURLs.contains(url.absoluteString.lowercased()),
+                  seen.insert(url).inserted else { return nil }
+            return Recommendation(identifier: entry.identifier, url: url)
+        }
+    }
+
+    static func fetch(session: URLSession = .shared) async throws -> SourceDirectory {
+        try await SourceCatalog.fetchPayload(from: url, session: session)
     }
 }
 

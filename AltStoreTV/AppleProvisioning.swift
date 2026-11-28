@@ -84,6 +84,31 @@ struct AppleProvisioning {
         return expiration
     }
 
+    func appIdentifiers() async throws -> [RegisteredAppIdentifier] {
+        var page: List<BundleID> = try await request("bundleIds", filters: [
+            "fields[bundleIds]": "identifier,name", "limit": "200"
+        ])
+        var visited = Set<URL>()
+        var identifiers: [String: RegisteredAppIdentifier] = [:]
+        while true {
+            try Task.checkCancellation()
+            for item in page.data {
+                identifiers[item.id] = RegisteredAppIdentifier(id: item.id, identifier: item.attributes.identifier, name: item.attributes.name)
+            }
+            guard let next = page.links?.next else { break }
+            guard next.path == "/v1/bundleIds", visited.insert(next).inserted else {
+                throw AppleProvisioningError.invalidResponse
+            }
+            page = try await request(next)
+        }
+        return identifiers.values.sorted {
+            let order = ($0.name ?? $0.identifier).localizedStandardCompare($1.name ?? $1.identifier)
+            if order != .orderedSame { return order == .orderedAscending }
+            if $0.identifier != $1.identifier { return $0.identifier < $1.identifier }
+            return $0.id < $1.id
+        }
+    }
+
     func issueDevelopmentCertificate(csr: String) async throws -> IssuedCertificate {
         let data = ["type": "certificates", "attributes": ["certificateType": "DEVELOPMENT", "csrContent": csr]] as [String: Any]
         let created: Single<Certificate> = try await request("certificates", body: ["data": data])
@@ -221,6 +246,11 @@ struct AppleProvisioning {
         let data: Data
         let expiration: Date
     }
+    struct RegisteredAppIdentifier: Identifiable, Sendable {
+        let id: String
+        let identifier: String
+        let name: String?
+    }
     private struct Certificate: Decodable {
         let certificateContent: Data
         let certificateType: String?
@@ -239,7 +269,10 @@ struct AppleProvisioning {
             return IssuedCertificate(data: certificateContent, expiration: expiration)
         }
     }
-    private struct BundleID: Decodable { let identifier: String }
+    private struct BundleID: Decodable {
+        let identifier: String
+        let name: String?
+    }
     private struct Profile: Decodable { let profileContent: Data }
 }
 

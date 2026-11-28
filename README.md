@@ -67,6 +67,8 @@ The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDev
 
 Use **Browse** to search across added sources by name, subtitle, developer, or bundle identifier. Browse also shows featured apps, categories, and sorting. **News** shows announcements from your sources. Open an app to see its releases, screenshots, and permissions listed by the source. Choose **My Apps** to update, refresh, or remove installed apps, or to install a tvOS **IPA from URL** over HTTPS. Removing an app removes its local data.
 
+In **Sources**, preview a catalog before adding it or browse **Recommended Sources** from AltStore Classic. The recommendations can include catalogs whose apps target other Apple devices.
+
 1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport and signing libraries.
 
    ```sh
@@ -144,6 +146,8 @@ Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevV
 ### Renew the development certificate
 
 Open **Settings → Developer Signing → Check Certificate Expiration** to look up the active certificate using the team key. Before it expires, choose **Renew Signing Certificate** to request a new Apple Development certificate. The team key needs permission to create certificates and Apple needs an available certificate slot. AltStore generates the private key on Apple TV and saves it in the device's Keychain.
+
+Choose **View App IDs** in **Developer Signing** to see the bundle identifiers registered to the configured team.
 
 Once Apple issues the certificate, use **Refresh All Apps**, then refresh AltStore itself. **Renew Profile and Install** and **Refresh** use the new certificate. **Sign and Install** uses the imported certificate and its matching profiles. If the request loses its connection, use **Check Pending Request** to recover the issued certificate after Apple lists it. [Create a certificate](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-certificates)
 

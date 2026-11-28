@@ -1,5 +1,55 @@
 import SwiftUI
 
+struct AppIdentifiersView: View {
+    @State private var identifiers: [AppleProvisioning.RegisteredAppIdentifier]?
+    @State private var errorMessage: String?
+    @State private var request = UUID()
+    @State private var loading = true
+
+    var body: some View {
+        List {
+            Button("Reload App IDs", systemImage: "arrow.clockwise") { request = UUID() }
+                .disabled(loading)
+            if loading { ProgressView("Contacting Apple") }
+            if let errorMessage { Text(errorMessage).foregroundStyle(.secondary) }
+            if let identifiers {
+                if identifiers.isEmpty {
+                    Text("This developer team has no registered App IDs.").foregroundStyle(.secondary)
+                } else {
+                    Section("\(identifiers.count) App IDs") {
+                        ForEach(identifiers) { item in
+                            VStack(alignment: .leading, spacing: 6) {
+                                if let name = item.name, !name.isEmpty {
+                                    Text(name).font(.headline)
+                                    Text(item.identifier).font(.callout).foregroundStyle(.secondary)
+                                } else {
+                                    Text(item.identifier).font(.headline)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("App IDs")
+        .task(id: request) {
+            loading = true
+            errorMessage = nil
+            defer { loading = false }
+            do {
+                guard let key = try DeviceKeychain.load(DeveloperSigning.self, account: .signing)?.provisioningKey else {
+                    throw AppleProvisioningError.invalidKey
+                }
+                let current = try await AppleProvisioning(key: key).appIdentifiers()
+                try Task.checkCancellation()
+                identifiers = current
+            } catch {
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
+            }
+        }
+    }
+}
+
 struct MyAppsView: View {
     private enum RefreshRequest: Equatable {
         case apps([String])

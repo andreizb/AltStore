@@ -213,6 +213,11 @@ private struct StoreView: View {
     private var sourcesList: some View {
         List {
             Button("Add Source", action: showAddSource)
+            NavigationLink("Recommended Sources") {
+                RecommendedSourcesView(added: Set(sources.map(\.url))) { url in
+                    sheet = .source(url)
+                }
+            }
             if sources.isEmpty {
                 Text("Add an AltStore source that publishes apps for Apple TV.")
                     .foregroundStyle(.secondary)
@@ -426,64 +431,6 @@ private struct PairingSettingsView: View {
     }
 }
 
-private struct AddSourceView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var address: String
-    @State private var requestedURL: URL?
-    @State private var errorMessage: String?
-    let save: (SavedSource, SourceCatalog) throws -> Void
-
-    init(address: String, save: @escaping (SavedSource, SourceCatalog) throws -> Void) {
-        _address = State(initialValue: address)
-        self.save = save
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 32) {
-            Text("Add Source").font(.title)
-            TextField("Source URL", text: $address)
-                .disabled(requestedURL != nil)
-            if let errorMessage {
-                Text(errorMessage).foregroundStyle(.secondary)
-            }
-            HStack {
-                Button("Cancel") { dismiss() }
-                Button("Add Source", action: addSource)
-                    .disabled(requestedURL != nil || address.isEmpty)
-                if requestedURL != nil {
-                    ProgressView()
-                }
-            }
-        }
-        .frame(maxWidth: 1000)
-        .padding(60)
-        .task(id: requestedURL) {
-            guard let url = requestedURL else { return }
-            do {
-                let catalog = try await SourceCatalog.fetch(from: url)
-                try Task.checkCancellation()
-                try save(SavedSource(name: catalog.name, url: url), catalog)
-                dismiss()
-            } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = error is DecodingError
-                    ? String(localized: "This URL did not return a valid AltStore source.")
-                    : error.localizedDescription
-                requestedURL = nil
-            }
-        }
-    }
-
-    private func addSource() {
-        guard let url = SourceCatalog.url(from: address) else {
-            errorMessage = SourceError.invalidURL.localizedDescription
-            return
-        }
-        errorMessage = nil
-        requestedURL = url
-    }
-}
-
 private struct CatalogView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var catalogs: CatalogLibrary
@@ -596,6 +543,7 @@ private struct DeveloperSigningSettingsView: View {
                         .disabled(library.isBusy)
                 }
                 if hasTeamKey {
+                    NavigationLink("View App IDs") { AppIdentifiersView() }
                     Button("Check Certificate Expiration") { checkCertificate(.check) }
                         .disabled(library.isBusy || checkingCertificate)
                     if hasPendingCertificate {
