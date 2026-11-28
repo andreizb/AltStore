@@ -20,14 +20,18 @@ struct MyAppsView: View {
 
     var body: some View {
         List {
-            Button("Install IPA from URL") { showingImport = true }.disabled(library.isBusy)
+            Button("Install IPA from URL", systemImage: "arrow.down.app") { showingImport = true }
+                .disabled(library.isBusy)
             if let altStoreExpiration {
                 Button {
                     refreshRequest = .altStore
                 } label: {
                     HStack {
+                        Image(systemName: "square.stack.3d.up.fill")
+                            .frame(width: 68)
+                            .accessibilityHidden(true)
                         VStack(alignment: .leading) {
-                            Text("AltStore")
+                            Text("AltStore").font(.headline)
                             expirationLabel(altStoreExpiration)
                         }
                         Spacer()
@@ -41,7 +45,7 @@ struct MyAppsView: View {
                 .disabled(library.isBusy || refreshRequest != nil)
             }
             if !refreshable.isEmpty {
-                Button("Refresh All Apps") { refreshRequest = .apps(refreshable) }
+                Button("Refresh All Apps", systemImage: "arrow.clockwise") { refreshRequest = .apps(refreshable) }
                     .disabled(library.isBusy || refreshRequest != nil)
             }
             if let status {
@@ -56,6 +60,7 @@ struct MyAppsView: View {
                     InstalledAppView(identifier: app.id)
                 } label: {
                     HStack {
+                        CatalogIcon(url: iconURL(for: app))
                         appDetails(app)
                         Spacer()
                         if library.activeApp == app.id {
@@ -64,6 +69,7 @@ struct MyAppsView: View {
                             Text("Update Available")
                         }
                     }
+                    .padding(.vertical, 6)
                 }
             }
         }
@@ -96,8 +102,8 @@ struct MyAppsView: View {
     }
 
     private func appDetails(_ app: InstalledApp) -> some View {
-        VStack(alignment: .leading) {
-            Text(app.name)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(app.name).font(.headline)
             Text(app.version.version).font(.caption)
                 .foregroundStyle(.secondary)
             if let date = app.expiration {
@@ -108,6 +114,11 @@ struct MyAppsView: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func iconURL(for app: InstalledApp) -> URL? {
+        guard let source = app.sourceURL else { return nil }
+        return catalogs.loaded[source]?.apps.first { $0.bundleIdentifier == app.bundleIdentifier }?.iconURL
     }
 
     private func expirationLabel(_ date: Date) -> some View {

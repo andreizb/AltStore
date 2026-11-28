@@ -102,11 +102,15 @@ struct SavedSource: Codable, Identifiable, Sendable {
 }
 
 private struct StoreView: View {
+    private enum Tab: Hashable { case browse, news, apps, sources, settings }
+
+    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("savedSources") private var savedSources = Data()
     @AppStorage("backgroundRefresh") private var backgroundRefresh = false
     @AppStorage("backgroundRefreshStatus") private var backgroundRefreshStatus = ""
     @State private var addingSource = false
     @State private var reloadID = UUID()
+    @State private var tab = Tab.browse
     @StateObject private var catalogs = CatalogLibrary()
 
     private var sources: [SavedSource] {
@@ -114,23 +118,30 @@ private struct StoreView: View {
     }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             NavigationStack {
-                BrowseView(sources: sources) { reloadID = UUID() }
+                BrowseView(sources: sources, reload: { reloadID = UUID() }, addSource: {
+                    tab = .sources
+                    addingSource = true
+                })
             }
             .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
+            .tag(Tab.browse)
             NavigationStack {
                 NewsView(sources: sources)
             }
             .tabItem { Label("News", systemImage: "newspaper") }
+            .tag(Tab.news)
             NavigationStack {
                 MyAppsView()
             }
             .tabItem { Label("My Apps", systemImage: "app.badge") }
+            .tag(Tab.apps)
             NavigationStack {
                 sourcesList
             }
             .tabItem { Label("Sources", systemImage: "shippingbox") }
+            .tag(Tab.sources)
             NavigationStack {
                 List {
                     NavigationLink("Apple TV Pairing") { PairingSettingsView() }
@@ -147,7 +158,9 @@ private struct StoreView: View {
                 .navigationTitle("Settings")
             }
             .tabItem { Label("Settings", systemImage: "gearshape") }
+            .tag(Tab.settings)
         }
+        .tint(StoreColors.accent(for: colorScheme))
         .environmentObject(catalogs)
         .task(id: CatalogLoadID(urls: sources.map(\.url), reloadID: reloadID)) {
             await catalogs.reload(sources)
@@ -168,12 +181,16 @@ private struct StoreView: View {
                         catalogs.remove(source.url)
                     }
                 } label: {
-                    VStack(alignment: .leading) {
-                        Text(source.name)
-                        Text(catalogs.loaded[source.url]?.subtitle ?? source.url.host ?? source.url.absoluteString)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    HStack(spacing: 24) {
+                        CatalogIcon(url: catalogs.loaded[source.url]?.iconURL)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(source.name).font(.headline)
+                            Text(catalogs.loaded[source.url]?.subtitle ?? source.url.host ?? source.url.absoluteString)
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                     }
+                    .padding(.vertical, 6)
                 }
             }
         }
@@ -414,8 +431,7 @@ private struct CatalogView: View {
             if let catalog {
                 Section {
                     if let header = catalog.headerURL, header.scheme?.lowercased() == "https" {
-                        AsyncImage(url: header) { image in image.resizable().scaledToFit() } placeholder: { Color.clear }
-                            .frame(height: 190)
+                        CatalogScreenshot(url: header).frame(height: 235)
                     }
                     if let subtitle = catalog.subtitle { Text(subtitle) }
                     if let description = catalog.description { Text(description).foregroundStyle(.secondary) }
@@ -635,24 +651,38 @@ struct AppDetailsView: View {
     var body: some View {
         List {
             Section {
-                CatalogAppRow(app: app)
-                if let subtitle = app.subtitle { Text(subtitle) }
-                if let description = app.localizedDescription {
-                    Text(description)
+                AppShowcase(app: app)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                    .listRowBackground(Color.clear)
+                if let index = app.versions.firstIndex(where: { $0.downloadURL != nil }) {
+                    Button {
+                        selectedVersion = index
+                        confirmInstall = true
+                    } label: {
+                        Label(installLabel(for: app.versions[index]), systemImage: "arrow.down.app")
+                            .font(.headline)
+                    }
+                    .disabled(installation != nil || library.isBusy)
                 }
+                if installation != nil { ProgressView("Installing") }
+                if let installStatus { Text(installStatus).foregroundStyle(.secondary) }
+            }
+            if let description = app.localizedDescription, !description.isEmpty {
+                Section("About") { Text(description) }
             }
             let images = app.screenshots.filter { $0.scheme?.lowercased() == "https" }
             if !images.isEmpty {
                 Section("Screenshots") {
                     ForEach(images.indices, id: \.self) { index in
                         NavigationLink {
-                            AsyncImage(url: images[index]) { image in image.resizable().scaledToFit() } placeholder: { ProgressView() }
-                                .padding(32)
+                            CatalogScreenshot(url: images[index]).padding(32).background(StoreCanvas())
                                 .navigationTitle(app.name)
                         } label: {
-                            HStack {
-                                AsyncImage(url: images[index]) { image in image.resizable().scaledToFit() } placeholder: { Image(systemName: "photo") }
-                                    .frame(width: 144, height: 84)
+                            HStack(spacing: 28) {
+                                CatalogScreenshot(url: images[index])
+                                    .frame(width: 288, height: 162)
+                                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                                    .accessibilityHidden(true)
                                 Text("Screenshot \(index + 1)")
                             }
                         }
@@ -686,8 +716,7 @@ struct AppDetailsView: View {
                                 HStack {
                                     releaseDetails(version)
                                     Spacer()
-                                    Text(library.apps.contains { $0.id == app.bundleIdentifier && version.isNewer(than: $0.version) }
-                                         ? "Update" : "Install")
+                                    Text(installLabel(for: version))
                                 }
                             }
                             .disabled(installation != nil || library.isBusy)
@@ -697,14 +726,7 @@ struct AppDetailsView: View {
                     }
                 }
             }
-            if installation != nil {
-                ProgressView("Installing")
-            }
-            if let installStatus {
-                Text(installStatus).foregroundStyle(.secondary)
-            }
         }
-        .navigationTitle(app.name)
         .alert("Install App?", isPresented: $confirmInstall) {
             Button("Sign and Install") { startInstallation(method: .sign) }
             Button("Renew Profile and Install") { startInstallation(method: .renew) }
@@ -733,6 +755,13 @@ struct AppDetailsView: View {
                 installStatus = error.localizedDescription
             }
         }
+    }
+
+    private func installLabel(for version: SourceCatalog.Version) -> String {
+        if library.apps.contains(where: { $0.id == app.bundleIdentifier && version.isNewer(than: $0.version) }) {
+            return String(localized: "Update to \(version.version)")
+        }
+        return String(localized: "Install \(version.version)")
     }
 
     private func releaseDetails(_ version: SourceCatalog.Version) -> some View {
