@@ -29,3 +29,7 @@ jobs:
               -destination "$destination" \
               -derivedDataPath build/AltStoreTV CODE_SIGNING_ALLOWED=NO build
           done
+      - name: Build the on-device refresh test IPA
+        run: |
+          python3 AltStoreTV/SmokeTest/build-source.py \
+            --output build/tvos-smoke-test --base-url https://example.com/tvos-test/

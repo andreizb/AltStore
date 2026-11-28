@@ -111,7 +111,6 @@ If the saved port stops responding, AltStore checks Bonjour for the pairing serv
 2. Along with `--certificate` and `--device-id`, pass `--team-key "<team key>.p8"`, `--issuer-id "<issuer ID>"`, and `--key-id "<key ID>"` to the setup command. The key needs permission to read bundle IDs, certificates, and devices and to create profiles. You can omit `--profile` when obtaining all profiles from Apple. Import the file in **Developer Signing** as above. This route uses an Apple Developer Program team with access to the App Store Connect API.
 3. In a catalog version's **Install** menu choose **Renew Profile and Install**. AltStore requests a tvOS development profile for each bundle ID and uses the saved certificate to sign and reinstall the app. It shows the earliest expiration across the app and its extensions after a successful install.
 4. Open **My Apps** to see the installed versions and their profile expiration dates. Apps installed with **Renew Profile and Install** support **Refresh** and **Refresh All Apps**. Refresh downloads the same release and checks the source's checksum when available. Keep the release accessible at its original URL.
-5. To verify the one-time setup, shut down the setup computer before choosing **Renew Profile and Install**. Confirm the app opens from the Apple TV Home Screen. With the computer still off, use **Refresh** in **My Apps** and confirm AltStore reports success and the app opens again.
 
 Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
 
@@ -130,6 +129,20 @@ Before AltStore's own profile expires, open **My Apps** and select **Refresh** o
 With the helper computer off, reopen AltStore from the Home Screen after it refreshes. Confirm it displays the later expiration date in **My Apps** and that the saved pairing, signing identity, and sources still appear.
 
 Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevVPN provides the connection for installation. If AltStore's own profile has expired, reinstall AltStore with a valid development profile before refreshing the other apps.
+
+### Verify installation and refresh on Apple TV
+
+Build the test app on the setup Mac. Pass the HTTPS directory from which the Apple TV will download the test source and IPA.
+
+```sh
+python3 AltStoreTV/SmokeTest/build-source.py \
+  --output build/tvos-smoke-test --base-url "https://your-host.example/tvos-test/"
+```
+
+1. Put `source.json` and `SmokeTest.ipa` on the HTTPS host. Keep both files available at the same URLs throughout the test. The test app uses the signing identity in AltStore. Configure `--bundle-prefix` to have AltStore register an ID for it, or build it with `--bundle-id` set to an ID already registered to your team.
+2. Finish the one-time setup and shut down the setup Mac. With LocalDevVPN connected, add the test source in AltStore and choose **Renew Profile and Install** for the test app.
+3. Open **AltStore tvOS Test** from the Home Screen, select **Save Test Value**, and return to the Home Screen.
+4. With the Mac still off, open AltStore and refresh the test app from **My Apps**. Confirm AltStore reports success, then reopen the test app and check its saved value. The first refresh may reuse a profile issued the same day. To verify Apple grants a new expiration date, repeat the refresh on a later UTC day and compare the two dates.
 
 ## Licensing
 
