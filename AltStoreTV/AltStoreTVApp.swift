@@ -362,9 +362,15 @@ private struct DeveloperSigningSettingsView: View {
 }
 
 private struct AppDetailsView: View {
+    private enum Mode: Equatable {
+        case signedIPA
+        case sign
+        case renew
+    }
+
     private struct Installation: Equatable {
         let index: Int
-        let sign: Bool
+        let mode: Mode
     }
 
     let app: SourceCatalog.App
@@ -422,24 +428,32 @@ private struct AppDetailsView: View {
         }
         .navigationTitle(app.name)
         .alert("Install App?", isPresented: $confirmInstall) {
-            Button("Sign and Install") { startInstallation(sign: true) }
-            Button("Install Signed IPA") { startInstallation(sign: false) }
+            Button("Sign and Install") { startInstallation(mode: .sign) }
+            Button("Renew Profile and Install") { startInstallation(mode: .renew) }
+            Button("Install Signed IPA") { startInstallation(mode: .signedIPA) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Choose the signing identity from Setup or use an IPA already signed for this Apple TV.")
+            Text("Renewal uses the App Store Connect key from Setup.")
         }
         .task(id: installation) {
             guard let request = installation else { return }
             defer { installation = nil }
             do {
                 guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
-                let signing = try request.sign ? DeviceKeychain.load(DeveloperSigning.self, account: .signing) : nil
-                if request.sign && signing == nil { throw DeveloperSigningError.missingIdentity }
-                try await CatalogInstaller.install(
-                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, pairing: pairing, signing: signing
+                let needsIdentity = request.mode != .signedIPA
+                let signing = try needsIdentity ? DeviceKeychain.load(DeveloperSigning.self, account: .signing) : nil
+                if needsIdentity && signing == nil { throw DeveloperSigningError.missingIdentity }
+                let expiration = try await CatalogInstaller.install(
+                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, pairing: pairing,
+                    signing: signing, renewProfiles: request.mode == .renew
                 )
                 try Task.checkCancellation()
-                installStatus = String(localized: "App installed.")
+                if let expiration {
+                    let expires = expiration.formatted(date: .abbreviated, time: .omitted)
+                    installStatus = String(localized: "App installed. Provisioning expires \(expires).")
+                } else {
+                    installStatus = String(localized: "App installed.")
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 installStatus = error.localizedDescription
@@ -447,9 +461,9 @@ private struct AppDetailsView: View {
         }
     }
 
-    private func startInstallation(sign: Bool) {
+    private func startInstallation(mode: Mode) {
         guard let index = selectedVersion else { return }
         installStatus = nil
-        installation = Installation(index: index, sign: sign)
+        installation = Installation(index: index, mode: mode)
     }
 }

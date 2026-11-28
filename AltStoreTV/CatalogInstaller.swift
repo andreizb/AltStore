@@ -3,8 +3,8 @@ import Foundation
 enum CatalogInstaller {
     static func install(
         _ version: SourceCatalog.Version, bundleIdentifier: String, pairing: PairingConfiguration,
-        signing: DeveloperSigning?
-    ) async throws {
+        signing: DeveloperSigning?, renewProfiles: Bool
+    ) async throws -> Date? {
         guard let source = version.downloadURL, accepts(source) else {
             throw CatalogInstallError.invalidDownloadURL
         }
@@ -24,18 +24,25 @@ enum CatalogInstaller {
         try fileManager.moveItem(at: download, to: archive)
 
         let signedArchive: URL
+        let expiration: Date?
         if let signing {
             let input = try IPAPackage.inspect(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
             try Task.checkCancellation()
-            signedArchive = try await signing.sign(archive: archive, appPath: input.appPath, in: directory)
+            let signed = try await signing.sign(
+                archive: archive, appPath: input.appPath, in: directory, renewProfiles: renewProfiles
+            )
+            signedArchive = signed.archive
+            expiration = signed.expires
             try IPAPackage.verifySignedTVPackage(at: signedArchive, bundleIdentifier: bundleIdentifier, sha256: nil)
         } else {
             try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
             signedArchive = archive
+            expiration = nil
         }
         try Task.checkCancellation()
         let installer = DeviceInstaller(pairingRecord: pairing.record, pairingPort: pairing.port)
         try await installer.installSignedIPA(at: signedArchive)
+        return expiration
     }
 
     private static func accepts(_ url: URL) -> Bool {

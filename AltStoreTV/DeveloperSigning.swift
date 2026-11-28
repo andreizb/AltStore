@@ -8,6 +8,7 @@ struct DeveloperSigning: Codable {
     let certificatePassword: String?
     let deviceIdentifier: String
     let profiles: [Data]
+    let provisioningKey: AppleProvisioningKey?
 
     static func importFromAppData() throws {
         let documents = try FileManager.default.url(
@@ -15,13 +16,21 @@ struct DeveloperSigning: Codable {
         )
         let url = documents.appendingPathComponent("AltStoreSigning.plist")
         let configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: Data(contentsOf: url))
-        _ = try configuration.validatedCredentials()
+        let certificate = try configuration.signingCertificate()
+        if let key = configuration.provisioningKey {
+            _ = try key.authorization()
+        } else {
+            _ = try configuration.authorizedProfiles(configuration.profiles, for: certificate)
+        }
         try DeviceKeychain.save(configuration, account: .signing)
         try FileManager.default.removeItem(at: url)
     }
 
-    func sign(archive: URL, appPath: String, in directory: URL) async throws -> URL {
-        let (certificate, profiles) = try validatedCredentials()
+    func sign(
+        archive: URL, appPath: String, in directory: URL, renewProfiles: Bool
+    ) async throws -> (archive: URL, expires: Date) {
+        let certificate = try signingCertificate()
+        var profileLookup = renewProfiles ? [:] : try authorizedProfiles(profiles, for: certificate)
         let fileManager = FileManager.default
         let extracted = directory.appendingPathComponent("Unpacked", isDirectory: true)
         let inputApp = extracted.appendingPathComponent(appPath, isDirectory: true)
@@ -39,7 +48,7 @@ struct DeveloperSigning: Codable {
 
         guard let app = ALTApplication(fileURL: appURL) else { throw CatalogInstallError.invalidIPA }
         let applications = [app] + Array(app.appExtensions)
-        let appProfiles = try applications.map { application in
+        for application in applications {
             guard !application.hasPrivateEntitlements else { throw DeveloperSigningError.unsupportedEntitlements }
             if let groups = application.entitlements[.keychainAccessGroups] {
                 guard let groups = groups as? [String],
@@ -47,13 +56,27 @@ struct DeveloperSigning: Codable {
                     throw DeveloperSigningError.unsupportedEntitlements
                 }
             }
-            guard let profile = profiles[application.bundleIdentifier] else {
-                throw DeveloperSigningError.noProfile(application.bundleIdentifier)
+        }
+        let bundleIDs = applications.map(\.bundleIdentifier)
+        guard Set(bundleIDs).count == bundleIDs.count else { throw CatalogInstallError.invalidIPA }
+        if renewProfiles {
+            guard let provisioningKey else { throw AppleProvisioningError.invalidKey }
+            guard let der = Self.certificateDER(from: certificate.data) else {
+                throw DeveloperSigningError.invalidCertificate
             }
+            let profileData = try await AppleProvisioning(key: provisioningKey).profiles(
+                for: bundleIDs, deviceIdentifier: deviceIdentifier, certificateSerial: certificate.serialNumber, certificate: der
+            )
+            profileLookup = try authorizedProfiles(profileData, for: certificate)
+        }
+        let appProfiles = try bundleIDs.map { identifier in
+            guard let profile = profileLookup[identifier] else { throw DeveloperSigningError.noProfile(identifier) }
             return profile
         }
 
-        guard let mainProfile = appProfiles.first else { throw CatalogInstallError.invalidIPA }
+        guard let mainProfile = appProfiles.first, let expiration = appProfiles.map(\.expirationDate).min() else {
+            throw CatalogInstallError.invalidIPA
+        }
         let team = ALTTeam(name: mainProfile.teamName, identifier: mainProfile.teamIdentifier, type: .unknown, account: ALTAccount())
         let signer = ALTSigner(team: team, certificate: certificate)
         try Task.checkCancellation()
@@ -72,22 +95,29 @@ struct DeveloperSigning: Codable {
 
         let signed = directory.appendingPathComponent("Signed.ipa")
         try fileManager.zipItem(at: payload, to: signed)
-        return signed
+        return (signed, expiration)
     }
 
-    private func validatedCredentials() throws -> (ALTCertificate, [String: ALTProvisioningProfile]) {
+    private func signingCertificate() throws -> ALTCertificate {
         let password = certificatePassword ?? ""
         let options = [kSecImportExportPassphrase as String: password] as CFDictionary
         var identities: CFArray?
         guard SecPKCS12Import(certificate as CFData, options, &identities) == errSecSuccess,
               let certificate = ALTCertificate(p12Data: certificate, password: password),
-              let certificateData = Self.certificateDER(from: certificate.data),
+              Self.certificateDER(from: certificate.data) != nil,
               certificate.privateKey != nil else {
+            throw DeveloperSigningError.invalidCertificate
+        }
+        return certificate
+    }
+
+    private func authorizedProfiles(_ profileData: [Data], for certificate: ALTCertificate) throws -> [String: ALTProvisioningProfile] {
+        guard let certificateData = Self.certificateDER(from: certificate.data) else {
             throw DeveloperSigningError.invalidCertificate
         }
 
         var authorized: [String: ALTProvisioningProfile] = [:]
-        for data in profiles {
+        for data in profileData {
             guard data.count > 32, let profile = ALTProvisioningProfile(data: data),
                   profile.expirationDate > Date(),
                   profile.deviceIDs.contains(where: { $0.caseInsensitiveCompare(deviceIdentifier) == .orderedSame }),
@@ -99,7 +129,7 @@ struct DeveloperSigning: Codable {
             }
         }
         guard !authorized.isEmpty else { throw DeveloperSigningError.invalidProfile }
-        return (certificate, authorized)
+        return authorized
     }
 
     private static func certificateDER(from pem: Data?) -> Data? {

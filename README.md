@@ -63,7 +63,7 @@ AltStore and AltServer are both fairly straightforward to compile and run if you
 
 ## tvOS development build
 
-The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDevVPN, and can sign apps with imported development credentials. Apple Account sign-in and profile renewal are still in development. This workflow still needs verification on Apple TV hardware.
+The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDevVPN, and signs apps with imported development credentials. App Store Connect team keys can request new development profiles. Classic's Apple Account sign-in is still in development. This workflow still needs verification on Apple TV hardware.
 
 1. On an Apple Silicon Mac with Xcode and the tvOS SDK installed, initialize the submodules and build the tvOS transport.
 
@@ -93,6 +93,14 @@ The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDev
 2. Create `AltStoreSigning.plist` on the setup computer. Use byte data for `certificate` (the PKCS#12 file) and the entries of `profiles` (the mobileprovision files). Set `deviceIdentifier` to the Apple TV device identifier and include `certificatePassword` as a string if the PKCS#12 file needs one.
 3. In Xcode's device window, download the AltStoreTV app container from your Apple TV. Place the plist in the container's `AppData/Documents` directory and replace the container on the device. Open **Setup → Developer Signing → Import from App Data** in AltStore. The app saves the identity to the device's Keychain and removes the imported file. Keep the setup files with your other private signing credentials.
 4. Open a version in the AltStore catalog and choose **Sign and Install**. On-device signing uses the saved identity and profiles while they are valid.
+
+### Renew profiles from Apple TV
+
+1. On the setup computer, register the Apple TV and the exact bundle IDs of the apps and their extensions with the Apple Developer team. Register the capabilities those apps need and use a development certificate from the same team.
+2. Add a `provisioningKey` dictionary to `AltStoreSigning.plist` with the team's `issuerID`, `keyID`, and `privateKeyPEM` (the text of the App Store Connect team key's `.p8` file). The key needs permission to read bundle IDs, certificates, and devices and to create profiles. Supply an empty `profiles` array if you intend to get all profiles from Apple. Import the file in **Developer Signing** as above. This route uses an Apple Developer Program team with access to the App Store Connect API.
+3. In a catalog version's **Install** menu choose **Renew Profile and Install**. AltStore requests a tvOS development profile for each bundle ID and uses the saved certificate to sign and reinstall the app. It shows the earliest expiration across the app and its extensions after a successful install.
+
+Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
 
 ## Licensing
 
