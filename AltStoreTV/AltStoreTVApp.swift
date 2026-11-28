@@ -706,14 +706,14 @@ private struct DeveloperSigningSettingsView: View {
 
 struct AppDetailsView: View {
     private struct Installation: Equatable {
-        let index: Int
+        let version: SourceCatalog.Version
         let method: InstallationMethod
     }
 
     let app: SourceCatalog.App
     var sourceURL: URL? = nil
     @EnvironmentObject private var library: AppLibrary
-    @State private var selectedVersion: Int?
+    @State private var selectedVersion: SourceCatalog.Version?
     @State private var installation: Installation?
     @State private var confirmInstall = false
     @State private var installStatus: String?
@@ -724,15 +724,17 @@ struct AppDetailsView: View {
                 AppShowcase(app: app)
                     .clipShape(RoundedRectangle(cornerRadius: 28))
                     .listRowBackground(Color.clear)
-                if let index = app.versions.firstIndex(where: { $0.downloadURL != nil }) {
+                if let version = app.versions.first(where: { $0.downloadURL != nil && $0.isCompatibleWithCurrentTV }) {
                     Button {
-                        selectedVersion = index
+                        selectedVersion = version
                         confirmInstall = true
                     } label: {
-                        Label(installLabel(for: app.versions[index]), systemImage: "arrow.down.app")
+                        Label(installLabel(for: version), systemImage: "arrow.down.app")
                             .font(.headline)
                     }
                     .disabled(installation != nil || library.isBusy)
+                } else if app.versions.contains(where: { $0.downloadURL != nil }) {
+                    Text("No release supports this version of tvOS.").foregroundStyle(.secondary)
                 }
                 if installation != nil { ProgressView("Installing") }
                 if let installStatus { Text(installStatus).foregroundStyle(.secondary) }
@@ -778,9 +780,9 @@ struct AppDetailsView: View {
                 Section("Versions") {
                     ForEach(app.versions.indices, id: \.self) { index in
                         let version = app.versions[index]
-                        if version.downloadURL != nil {
+                        if version.downloadURL != nil && version.isCompatibleWithCurrentTV {
                             Button {
-                                selectedVersion = index
+                                selectedVersion = version
                                 confirmInstall = true
                             } label: {
                                 HStack {
@@ -810,7 +812,7 @@ struct AppDetailsView: View {
             defer { installation = nil }
             do {
                 let installed = try await library.install(
-                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, name: app.name,
+                    request.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
                     method: request.method, sourceURL: sourceURL
                 )
                 try Task.checkCancellation()
@@ -840,6 +842,9 @@ struct AppDetailsView: View {
             if let date = version.date {
                 Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
             }
+            if !version.isCompatibleWithCurrentTV {
+                Text("Incompatible with this version of tvOS").font(.caption).foregroundStyle(.secondary)
+            }
             if let notes = version.notes, !notes.isEmpty {
                 Text(notes).font(.caption).foregroundStyle(.secondary)
             }
@@ -847,8 +852,8 @@ struct AppDetailsView: View {
     }
 
     private func startInstallation(method: InstallationMethod) {
-        guard let index = selectedVersion else { return }
+        guard let selectedVersion else { return }
         installStatus = nil
-        installation = Installation(index: index, method: method)
+        installation = Installation(version: selectedVersion, method: method)
     }
 }

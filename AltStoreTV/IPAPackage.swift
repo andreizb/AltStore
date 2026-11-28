@@ -104,6 +104,7 @@ struct IPAPackage {
             let CFBundleName: String?
             let CFBundleShortVersionString: String?
             let CFBundleVersion: String?
+            let MinimumOSVersion: String?
         }
 
         guard let info = try? PropertyListDecoder().decode(Manifest.self, from: manifestData) else {
@@ -112,6 +113,11 @@ struct IPAPackage {
         guard info.CFBundleSupportedPlatforms.contains("AppleTVOS"), info.UIDeviceFamily.contains(3) else {
             throw CatalogInstallError.wrongPlatform
         }
+        #if os(tvOS)
+        guard SourceCatalog.Version.supports(ProcessInfo.processInfo.operatingSystemVersion, minimum: info.MinimumOSVersion) else {
+            throw CatalogInstallError.unsupportedTVOS
+        }
+        #endif
         guard bundleIdentifier == nil || info.CFBundleIdentifier == bundleIdentifier else { throw CatalogInstallError.wrongBundle }
 
         let appPath = String(manifest.path.dropLast("/Info.plist".count))

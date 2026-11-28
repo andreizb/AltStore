@@ -55,7 +55,8 @@ struct StoreActivity: Codable, Identifiable {
             // Only show diagnostics with messages owned by this app. Network and POSIX errors can include URLs and paths.
             switch error {
             case CatalogInstallError.invalidDownloadURL, CatalogInstallError.downloadFailed,
-                 CatalogInstallError.invalidChecksum, CatalogInstallError.wrongPlatform, CatalogInstallError.missingPairing,
+                 CatalogInstallError.invalidChecksum, CatalogInstallError.wrongPlatform, CatalogInstallError.unsupportedTVOS,
+                 CatalogInstallError.missingPairing,
                  CatalogInstallError.invalidIPA, CatalogInstallError.missingSignature,
                  DeveloperSigningError.missingIdentity, DeveloperSigningError.invalidProfile,
                  DeveloperSigningError.signingFailed, DeveloperSigningError.altStoreTeamMismatch,

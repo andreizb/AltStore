@@ -61,7 +61,7 @@ final class CatalogLibrary: ObservableObject {
             sourceURL = source
         }
         let version = loaded[sourceURL]?.apps.first { $0.bundleIdentifier == installed.bundleIdentifier }?
-            .versions.filter { $0.downloadURL != nil && $0.isNewer(than: installed.version) }
+            .versions.filter { $0.downloadURL != nil && $0.isCompatibleWithCurrentTV && $0.isNewer(than: installed.version) }
             .max { $1.isNewer(than: $0) }
         return version.map { ($0, sourceURL) }
     }

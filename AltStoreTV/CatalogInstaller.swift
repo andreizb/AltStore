@@ -11,6 +11,7 @@ enum CatalogInstaller {
         pairing: PairingConfiguration,
         signing: DeveloperSigning?, renewProfiles: Bool, download: Download? = nil
     ) async throws -> Date? {
+        guard version.isCompatibleWithCurrentTV else { throw CatalogInstallError.unsupportedTVOS }
         if let download {
             return try await install(download, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier,
                                      sha256: version.sha256, pairing: pairing, signing: signing, renewProfiles: renewProfiles)
@@ -87,6 +88,7 @@ enum CatalogInstallError: LocalizedError {
     case invalidChecksum
     case invalidIPA
     case wrongPlatform
+    case unsupportedTVOS
     case wrongBundle
     case missingSignature
     case bundleIdentifierInUse(String)
@@ -108,6 +110,8 @@ enum CatalogInstallError: LocalizedError {
             return NSLocalizedString("Could not read the app information in this IPA.", comment: "IPA format error")
         case .wrongPlatform:
             return NSLocalizedString("This IPA does not target an Apple TV device.", comment: "IPA platform mismatch")
+        case .unsupportedTVOS:
+            return NSLocalizedString("This version is incompatible with the version of tvOS on this Apple TV.", comment: "App operating system requirement")
         case .wrongBundle:
             return NSLocalizedString("The app in this IPA differs from the app listed in the source.", comment: "IPA bundle ID mismatch")
         case .missingSignature:

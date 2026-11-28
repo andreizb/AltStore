@@ -142,7 +142,10 @@ struct MyAppsView: View {
 }
 
 private struct InstalledAppView: View {
-    private enum Action: Equatable { case refresh, update, reinstall, remove }
+    private enum Action: Equatable {
+        case refresh, reinstall, remove
+        case update(SourceCatalog.Version, URL)
+    }
 
     @EnvironmentObject private var library: AppLibrary
     @EnvironmentObject private var catalogs: CatalogLibrary
@@ -170,7 +173,7 @@ private struct InstalledAppView: View {
                             .disabled(library.isBusy || action != nil)
                     }
                     if let update = catalogs.update(for: app) {
-                        Button("Update to \(update.version.version)") { action = .update }
+                        Button("Update to \(update.version.version)") { action = .update(update.version, update.sourceURL) }
                             .disabled(library.isBusy || action != nil)
                     }
                     if app.canRefresh && !needsReinstall {
@@ -199,10 +202,9 @@ private struct InstalledAppView: View {
                 case .refresh:
                     let result = try await library.refresh([identifier])
                     message = result.failures[identifier] ?? String(localized: "App refreshed.")
-                case .update:
-                    guard let update = catalogs.update(for: app) else { return }
-                    _ = try await library.install(update.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
-                                                  method: app.method, sourceURL: update.sourceURL)
+                case .update(let version, let sourceURL):
+                    _ = try await library.install(version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                                                  method: app.method, sourceURL: sourceURL)
                     message = String(localized: "App updated.")
                 case .reinstall:
                     _ = try await library.install(app.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
