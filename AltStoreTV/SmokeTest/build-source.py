@@ -48,10 +48,9 @@ def deployment_target():
     raise ValueError("Set TVOS_DEPLOYMENT_TARGET in AltStoreTV.xcconfig.")
 
 
-def build_source(directory, base_url, identifier):
+def build_source(directory, base_url, identifier, include_update=False):
     name = "AltStore tvOS Test"
     executable_name = "SmokeTest"
-    version = "1.0"
     minimum_version = deployment_target()
 
     payload = directory / "Payload"
@@ -66,7 +65,7 @@ def build_source(directory, base_url, identifier):
     ], check=True)
 
     info = app / "Info.plist"
-    info.write_bytes(plistlib.dumps({
+    manifest = {
         "CFBundleDevelopmentRegion": "en",
         "CFBundleDisplayName": name,
         "CFBundleExecutable": executable_name,
@@ -74,33 +73,46 @@ def build_source(directory, base_url, identifier):
         "CFBundleInfoDictionaryVersion": "6.0",
         "CFBundleName": executable_name,
         "CFBundlePackageType": "APPL",
-        "CFBundleShortVersionString": version,
         "CFBundleSupportedPlatforms": ["AppleTVOS"],
-        "CFBundleVersion": "1",
         "DTPlatformName": "appletvos",
         "MinimumOSVersion": minimum_version,
         "UIDeviceFamily": [3],
-    }, fmt=plistlib.FMT_BINARY))
+    }
 
-    package = directory / "SmokeTest.ipa"
-    with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
-        for item in (info, executable):
-            archive.write(item, item.relative_to(directory).as_posix())
+    releases = [("SmokeTest.ipa", "1.0", "1")]
+    if include_update:
+        releases.insert(0, ("SmokeTest-1.1.ipa", "1.1", "2"))
+
+    packages = []
+    versions = []
+    for filename, version, build in releases:
+        manifest["CFBundleShortVersionString"] = version
+        manifest["CFBundleVersion"] = build
+        info.write_bytes(plistlib.dumps(manifest, fmt=plistlib.FMT_BINARY))
+        package = directory / filename
+        with zipfile.ZipFile(package, "w", zipfile.ZIP_DEFLATED) as archive:
+            for item in (info, executable):
+                archive.write(item, item.relative_to(directory).as_posix())
+        packages.append(package)
+        versions.append({
+            "version": version,
+            "buildVersion": build,
+            "minOSVersion": minimum_version,
+            "downloadURL": base_url + package.name,
+            "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
+        })
+
     catalog = directory / "source.json"
     catalog.write_text(json.dumps({
         "name": "AltStore tvOS Test Source",
         "apps": [{
             "name": name,
             "bundleIdentifier": identifier,
-            "localizedDescription": "Use the saved test value to check that refresh preserves app data.",
-            "versions": [{
-                "version": version,
-                "downloadURL": base_url + package.name,
-                "sha256": hashlib.sha256(package.read_bytes()).hexdigest(),
-            }],
+            "localizedDescription": "Use the saved test value to check that refresh and updates preserve app data.",
+            "versions": versions,
         }],
     }, indent=2) + "\n", encoding="utf-8")
-    return package, catalog
+    return packages, catalog
 
 
 def main():
@@ -108,12 +120,13 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--base-url", required=True, type=https_directory)
     parser.add_argument("--bundle-id", type=bundle_identifier, default="io.altstore.tvossmoketest")
+    parser.add_argument("--include-update", action="store_true", help="Include a second release for testing updates.")
     args = parser.parse_args()
     try:
         args.output.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=args.output) as staging:
-            package, catalog = build_source(Path(staging), args.base_url, args.bundle_id)
-            for file in (package, catalog):
+            packages, catalog = build_source(Path(staging), args.base_url, args.bundle_id, args.include_update)
+            for file in (*packages, catalog):
                 file.replace(args.output / file.name)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Could not build the test source: {error}\n")

@@ -157,13 +157,15 @@ Build the test app on the setup Mac. Pass the HTTPS directory from which the App
 
 ```sh
 python3 AltStoreTV/SmokeTest/build-source.py \
-  --output build/tvos-smoke-test --base-url "https://your-host.example/tvos-test/"
+  --output build/tvos-smoke-test --base-url "https://your-host.example/tvos-test/" --include-update
 ```
 
-1. Put `source.json` and `SmokeTest.ipa` on the HTTPS host. Keep both files available at the same URLs throughout the test. The test app uses the signing identity in AltStore. Configure `--bundle-prefix` to have AltStore register an ID for it, or build it with `--bundle-id` set to an ID already registered to your team.
-2. Finish the one-time setup and shut down the setup Mac. With LocalDevVPN connected, add the test source in AltStore and choose **Renew Profile and Install** for the test app.
+1. Put `source.json`, `SmokeTest.ipa`, and `SmokeTest-1.1.ipa` on the HTTPS host. Keep all three files available at the same URLs throughout the test. The test app uses the signing identity in AltStore. Configure `--bundle-prefix` to have AltStore register an ID for it, or build it with `--bundle-id` set to an ID already registered to your team.
+2. Finish the one-time setup and shut down the setup Mac. With LocalDevVPN connected, add the test source in AltStore. In the test app's **Versions** section, choose **Install 1.0** and then **Renew Profile and Install**.
 3. Open **AltStore tvOS Test** from the Home Screen, select **Save Test Value**, and return to the Home Screen.
 4. With the Mac still off, open AltStore and refresh the test app from **My Apps**. Confirm AltStore reports success, then reopen the test app and check its saved value. The first refresh may reuse a profile issued the same day. To verify Apple grants a new expiration date, repeat the refresh on a later UTC day and compare the two dates.
+5. Select **Check Installed Apps** in **My Apps** and confirm that AltStore finds the test app. Open its details in **My Apps**, select **Update to 1.1**, and reopen it from the Home Screen. Confirm that it shows **Version 1.1** and the saved value from step 3.
+6. Use the **AltStore** row in **My Apps** to verify self-refresh while AltStore's profile is valid. After reopening AltStore, check the new expiration date and the **Refresh Attempts** screen. Keep the Mac off throughout the test.
 
 ## Licensing
 
