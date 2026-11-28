@@ -80,18 +80,24 @@ def write_setup_files(directory, configurations):
         for name, value in configurations.items()
     }
     directory.mkdir(parents=True, exist_ok=True)
-    for path in files:
-        if path.exists() or path.is_symlink():
+    pending = {}
+    for path, contents in files.items():
+        if path.is_symlink():
             raise FileExistsError(f"A setup file already exists at {path}.")
+        if path.exists():
+            if not path.is_file() or path.read_bytes() != contents:
+                raise FileExistsError(f"A different setup file already exists at {path}.")
+        else:
+            pending[path] = contents
 
     created = []
     try:
-        for path, contents in files.items():
+        for path, contents in pending.items():
             descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             created.append(path)
             with os.fdopen(descriptor, "wb") as file:
                 file.write(contents)
-    except OSError:
+    except (OSError, KeyboardInterrupt):
         for path in created:
             path.unlink(missing_ok=True)
         raise
@@ -141,9 +147,11 @@ def main():
         parser.exit(1, f"Could not prepare setup files: {error}\n")
     except getpass.GetPassWarning:
         parser.exit(1, "Run this command in a terminal to enter the certificate password privately.\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "Setup was interrupted. Run the same command to continue.\n")
 
     for path in paths:
-        print(f"Created {path}")
+        print(f"Setup file ready at {path}")
 
 
 if __name__ == "__main__":

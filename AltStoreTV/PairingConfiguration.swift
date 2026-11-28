@@ -1,7 +1,46 @@
 import Foundation
 
 enum SetupAppData {
-    static func file(named name: String) throws -> URL {
+    struct StagedFile {
+        let url: URL
+        let data: Data
+
+        func removeIfUnchanged() -> Cleanup {
+            do {
+                guard try Data(contentsOf: url) == data else { return .replaced }
+                try FileManager.default.removeItem(at: url)
+                return .removed
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile {
+                return .removed
+            } catch {
+                return .couldNotRemove
+            }
+        }
+    }
+
+    enum Cleanup {
+        case removed
+        case replaced
+        case couldNotRemove
+
+        var message: String? {
+            switch self {
+            case .removed:
+                return nil
+            case .replaced:
+                return NSLocalizedString("Saved to the Keychain. A different setup file is available to import.", comment: "Setup file replaced during import")
+            case .couldNotRemove:
+                return NSLocalizedString("Saved to the Keychain. Retry the import to remove the setup file.", comment: "Setup file cleanup")
+            }
+        }
+    }
+
+    static func read(named name: String) throws -> StagedFile {
+        let url = try file(named: name)
+        return StagedFile(url: url, data: try Data(contentsOf: url))
+    }
+
+    private static func file(named name: String) throws -> URL {
         let fileManager = FileManager.default
         let cache = try fileManager.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
         let file = cache.appendingPathComponent(name)

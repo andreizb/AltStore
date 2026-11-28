@@ -103,6 +103,8 @@ In **Sources**, preview a catalog before adding it or browse **Recommended Sourc
 
 If the saved port stops responding, AltStore checks Bonjour for the pairing service on this Apple TV and retries the connection through LocalDevVPN using the saved pairing record.
 
+You can run the setup command again with the same inputs. If AltStore confirms the Keychain save and asks you to retry the import, you can retry on Apple TV to remove the staged file.
+
 ### Sign on Apple TV with a development certificate
 
 1. Export your development certificate and private key as a PKCS#12 file. Obtain current tvOS development profiles issued by Apple for that certificate, your TV's device identifier, and the exact bundle identifiers of the apps and their extensions.

@@ -34,9 +34,9 @@ struct DeveloperSigning: Codable {
         return profile
     }
 
-    static func importFromAppData() throws {
-        let url = try SetupAppData.file(named: "AltStoreSigning.plist")
-        let configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: Data(contentsOf: url))
+    static func importFromAppData() throws -> SetupAppData.Cleanup {
+        let file = try SetupAppData.read(named: "AltStoreSigning.plist")
+        var configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: file.data)
         if let identifiers = configuration.bundleIdentifiers {
             guard identifiers.keys.allSatisfy(IPAPackage.isBundleIdentifier),
                   identifiers.values.allSatisfy(IPAPackage.isBundleIdentifier),
@@ -54,6 +54,8 @@ struct DeveloperSigning: Codable {
         let certificate = try configuration.signingCertificate()
         if configuration.renewalCertificate != nil {
             _ = try configuration.signingCertificate(renewingProfiles: true)
+        } else {
+            configuration = configuration.retainingRenewedCertificate()
         }
         if let key = configuration.provisioningKey {
             _ = try key.authorization()
@@ -61,7 +63,27 @@ struct DeveloperSigning: Codable {
             _ = try configuration.authorizedProfiles(configuration.profiles, for: certificate)
         }
         try DeviceKeychain.save(configuration, account: .signing)
-        try FileManager.default.removeItem(at: url)
+        return file.removeIfUnchanged()
+    }
+
+    private func retainingRenewedCertificate() -> DeveloperSigning {
+        guard let provisioningKey,
+              let saved = try? DeviceKeychain.load(DeveloperSigning.self, account: .signing),
+              let savedKey = saved.provisioningKey,
+              let renewal = saved.renewalCertificate,
+              savedKey.issuerID.caseInsensitiveCompare(provisioningKey.issuerID) == .orderedSame,
+              saved.deviceIdentifier.caseInsensitiveCompare(deviceIdentifier) == .orderedSame,
+              saved.certificate == certificate, saved.certificatePassword == certificatePassword else {
+            return self
+        }
+        let restored = withRenewalCertificate(renewal)
+        return (try? restored.signingCertificate(renewingProfiles: true)) == nil ? self : restored
+    }
+
+    private func withRenewalCertificate(_ renewal: RenewalCertificate) -> DeveloperSigning {
+        DeveloperSigning(certificate: certificate, certificatePassword: certificatePassword, deviceIdentifier: deviceIdentifier,
+                         profiles: profiles, provisioningKey: provisioningKey, bundleIdentifiers: bundleIdentifiers,
+                         bundleIdentifierPrefix: bundleIdentifierPrefix, renewalCertificate: renewal)
     }
 
     func automaticBundleIdentifier(for original: String) -> String? {
@@ -120,11 +142,7 @@ struct DeveloperSigning: Codable {
         guard issued.expiration > Date(), ALTCertificate(data: issued.data) != nil else {
             throw DeveloperSigningError.invalidCertificate
         }
-        let updated = DeveloperSigning(
-            certificate: certificate, certificatePassword: certificatePassword, deviceIdentifier: deviceIdentifier,
-            profiles: profiles, provisioningKey: provisioningKey, bundleIdentifiers: bundleIdentifiers,
-            bundleIdentifierPrefix: bundleIdentifierPrefix, renewalCertificate: RenewalCertificate(data: issued.data, privateKey: privateKey)
-        )
+        let updated = withRenewalCertificate(RenewalCertificate(data: issued.data, privateKey: privateKey))
         try DeviceKeychain.save(updated, account: .signing)
         try DeviceKeychain.delete(.certificateRequest)
         return issued.expiration
