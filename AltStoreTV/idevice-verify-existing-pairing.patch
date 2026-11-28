@@ -1,0 +1,24 @@
+diff --git a/ffi/src/tunnel_provider.rs b/ffi/src/tunnel_provider.rs
+--- a/ffi/src/tunnel_provider.rs
++++ b/ffi/src/tunnel_provider.rs
+@@ -294,8 +294,8 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+     addr_len: idevice_socklen_t,
+     hostname: *const c_char,
+     pairing_file: *mut RpPairingFileHandle,
+-    pin_callback: Option<extern "C" fn(context: *mut c_void) -> *const c_char>,
+-    pin_context: *mut c_void,
++    _pin_callback: Option<extern "C" fn(context: *mut c_void) -> *const c_char>,
++    _pin_context: *mut c_void,
+     out_adapter: *mut *mut AdapterHandle,
+     out_handshake: *mut *mut RsdHandshakeHandle,
+ ) -> *mut IdeviceFfiError {
+@@ -319,2 +319,1 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+     let rpf = unsafe { &mut (*pairing_file).0 };
+-    let ctx = PinCtx(pin_context);
+@@ -329,3 +328,4 @@ pub unsafe extern "C" fn tunnel_create_rppairing(
+         let mut rpc = RemotePairingClient::new(conn, &host);
+-        rpc.connect(rpf, async || get_pin(pin_callback, &ctx))
+-            .await?;
++        // On-device installs may only use the record approved during setup.
++        rpc.attempt_pair_verify().await?;
++        rpc.validate_pairing(rpf).await?;

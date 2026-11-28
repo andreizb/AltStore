@@ -1,0 +1,133 @@
+import Foundation
+import IDevice
+
+#if canImport(Darwin)
+import Darwin
+#else
+import Glibc
+#endif
+
+/// Transfers an already signed app to this Apple TV using its existing pairing record.
+struct DeviceInstaller: Sendable {
+    private static let host = "10.7.0.1" // Default LocalDevVPN peer address.
+    private static let queue = DispatchQueue(label: "io.altstore.tvos.install")
+
+    let pairingRecord: Data
+    let pairingPort: UInt16
+
+    func installSignedIPA(at fileURL: URL) async throws {
+        try Task.checkCancellation()
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            Self.queue.async {
+                continuation.resume(with: Result { try install(fileURL) })
+            }
+        }
+    }
+
+    private func install(_ fileURL: URL) throws {
+        guard fileURL.isFileURL, fileURL.pathExtension.lowercased() == "ipa" else {
+            throw DeviceInstallError.invalidPackage
+        }
+        guard !pairingRecord.isEmpty, pairingPort != 0 else {
+            throw DeviceInstallError.invalidPairing
+        }
+
+        let input = try FileHandle(forReadingFrom: fileURL)
+        defer { try? input.close() }
+        guard let firstChunk = try input.read(upToCount: 256 * 1024), !firstChunk.isEmpty else {
+            throw DeviceInstallError.invalidPackage
+        }
+
+        var pairing: OpaquePointer?
+        try pairingRecord.withUnsafeBytes { data in
+            let bytes = data.bindMemory(to: UInt8.self)
+            try Self.check(rp_pairing_file_from_bytes(bytes.baseAddress, UInt(bytes.count), &pairing))
+        }
+        guard let pairing else { throw DeviceInstallError.invalidPairing }
+        defer { rp_pairing_file_free(pairing) }
+
+        var address = sockaddr_in()
+        #if canImport(Darwin)
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        #endif
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_port = pairingPort.bigEndian
+        inet_pton(AF_INET, Self.host, &address.sin_addr)
+
+        var adapter: OpaquePointer?
+        var handshake: OpaquePointer?
+        defer {
+            if let handshake { rsd_handshake_free(handshake) }
+            if let adapter { adapter_free(adapter) }
+        }
+        try withUnsafePointer(to: &address) { address in
+            try address.withMemoryRebound(to: idevice_sockaddr.self, capacity: 1) { endpoint in
+                // The tvOS build only verifies the stored record. A revoked record fails here.
+                try Self.check(tunnel_create_rppairing(
+                    endpoint, idevice_socklen_t(MemoryLayout<sockaddr_in>.size), "AltStore",
+                    pairing, nil, nil, &adapter, &handshake
+                ))
+            }
+        }
+        guard let adapter, let handshake else { throw DeviceInstallError.unavailable }
+
+        var transferClient: OpaquePointer?
+        defer { if let transferClient { afc_client_free(transferClient) } }
+        try Self.check(afc_client_connect_rsd(adapter, handshake, &transferClient))
+        guard let transferClient else { throw DeviceInstallError.unavailable }
+
+        let stagingPath = "/PublicStaging/AltStore-\(UUID().uuidString).ipa"
+        var stagedFile: OpaquePointer?
+        defer {
+            if let stagedFile, let error = afc_file_close(stagedFile) { idevice_error_free(error) }
+            if let error = afc_remove_path(transferClient, stagingPath) { idevice_error_free(error) }
+        }
+        try Self.check(afc_file_open(transferClient, stagingPath, AfcWrOnly, &stagedFile))
+        guard let file = stagedFile else { throw DeviceInstallError.unavailable }
+
+        var chunk = firstChunk
+        repeat {
+            try chunk.withUnsafeBytes { data in
+                let bytes = data.bindMemory(to: UInt8.self)
+                try Self.check(afc_file_write(file, bytes.baseAddress, bytes.count))
+            }
+            chunk = try input.read(upToCount: 256 * 1024) ?? Data()
+        } while !chunk.isEmpty
+
+        stagedFile = nil // The close function consumes the handle, including on failure.
+        try Self.check(afc_file_close(file))
+
+        var installClient: OpaquePointer?
+        defer { if let installClient { installation_proxy_client_free(installClient) } }
+        try Self.check(installation_proxy_connect_rsd(adapter, handshake, &installClient))
+        guard let installClient else { throw DeviceInstallError.unavailable }
+        try Self.check(installation_proxy_install(installClient, stagingPath, nil))
+    }
+
+    private static func check(_ error: UnsafeMutablePointer<IdeviceFfiError>?) throws {
+        guard let error else { return }
+        defer { idevice_error_free(error) }
+        throw DeviceInstallError.serviceFailed(error.pointee.code, error.pointee.sub_code)
+    }
+}
+
+private enum DeviceInstallError: LocalizedError {
+    case invalidPackage
+    case invalidPairing
+    case unavailable
+    case serviceFailed(Int32, Int32)
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidPackage:
+            return NSLocalizedString("The signed IPA is missing or empty.", comment: "Install package error")
+        case .invalidPairing:
+            return NSLocalizedString("Set up Apple TV pairing before installing apps.", comment: "Missing TV pairing")
+        case .unavailable:
+            return NSLocalizedString("The Apple TV installation service is unavailable.", comment: "Device service error")
+        case .serviceFailed(let code, let subcode):
+            let format = NSLocalizedString("The Apple TV installation service failed (%d, %d).", comment: "Device service error codes")
+            return String(format: format, code, subcode)
+        }
+    }
+}

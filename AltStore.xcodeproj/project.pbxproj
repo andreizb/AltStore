@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000003 /* AltStoreTVApp.swift */; };
 		F42A17C10000000000000002 /* SourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000004 /* SourceCatalog.swift */; };
+		F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000000E /* DeviceInstaller.swift */; };
+		F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000010 /* IDevice.xcframework */; };
 		A1D014260001000000000001 /* RemoteAnisetteDataFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */; };
 		2A77E3D272F3D92436FAC272 /* Pods_AltStore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C9EEAA842DA87A88A870053B /* Pods_AltStore.framework */; };
 		82D6ED8A2EEA137A009DC668 /* TaskGroup+Collated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D6ED892EEA137A009DC668 /* TaskGroup+Collated.swift */; };
@@ -862,6 +864,8 @@
 		F42A17C10000000000000004 /* SourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCatalog.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000005 /* AltStoreTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AltStoreTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		F42A17C10000000000000006 /* AltStoreTV.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = AltStoreTV.xcconfig; sourceTree = "<group>"; };
+		F42A17C1000000000000000E /* DeviceInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceInstaller.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000010 /* IDevice.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = IDevice.xcframework; path = build/idevice-tvos/IDevice.xcframework; sourceTree = SOURCE_ROOT; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
 		11611D46F8A7C8B928E8156B /* Pods-AltServer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.debug.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.debug.xcconfig"; sourceTree = "<group>"; };
 		589BA531D903B28F292063E5 /* Pods-AltServer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.release.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.release.xcconfig"; sourceTree = "<group>"; };
@@ -1365,6 +1369,14 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
+		F42A17C10000000000000011 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F42A17C1000000000000000F /* IDevice.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		678E094C3184B66357EAA4AF /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
@@ -1477,6 +1489,8 @@
 				F42A17C10000000000000003 /* AltStoreTVApp.swift */,
 				F42A17C10000000000000004 /* SourceCatalog.swift */,
 				F42A17C10000000000000006 /* AltStoreTV.xcconfig */,
+				F42A17C1000000000000000E /* DeviceInstaller.swift */,
+				F42A17C10000000000000010 /* IDevice.xcframework */,
 			);
 			path = AltStoreTV;
 			sourceTree = "<group>";
@@ -2743,6 +2757,7 @@
 			buildConfigurationList = F42A17C10000000000000009 /* Build configuration list for PBXNativeTarget "AltStoreTV" */;
 			buildPhases = (
 				F42A17C1000000000000000A /* Sources */,
+				F42A17C10000000000000011 /* Frameworks */,
 			);
 			buildRules = ();
 			dependencies = ();
@@ -3463,6 +3478,7 @@
 			files = (
 				F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */,
 				F42A17C10000000000000002 /* SourceCatalog.swift in Sources */,
+				F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
