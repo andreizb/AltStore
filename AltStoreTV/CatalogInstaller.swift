@@ -1,8 +1,9 @@
 import Foundation
 
 enum CatalogInstaller {
-    static func installSignedIPA(
-        _ version: SourceCatalog.Version, bundleIdentifier: String, pairing: PairingConfiguration
+    static func install(
+        _ version: SourceCatalog.Version, bundleIdentifier: String, pairing: PairingConfiguration,
+        signing: DeveloperSigning?
     ) async throws {
         guard let source = version.downloadURL, accepts(source) else {
             throw CatalogInstallError.invalidDownloadURL
@@ -16,15 +17,25 @@ enum CatalogInstaller {
             throw CatalogInstallError.downloadFailed
         }
 
-        let archive = fileManager.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString).appendingPathExtension("ipa")
+        let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: directory) }
+        let archive = directory.appendingPathComponent("Original.ipa")
         try fileManager.moveItem(at: download, to: archive)
-        defer { try? fileManager.removeItem(at: archive) }
 
-        try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+        let signedArchive: URL
+        if let signing {
+            let input = try IPAPackage.inspect(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+            try Task.checkCancellation()
+            signedArchive = try await signing.sign(archive: archive, appPath: input.appPath, in: directory)
+            try IPAPackage.verifySignedTVPackage(at: signedArchive, bundleIdentifier: bundleIdentifier, sha256: nil)
+        } else {
+            try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
+            signedArchive = archive
+        }
         try Task.checkCancellation()
         let installer = DeviceInstaller(pairingRecord: pairing.record, pairingPort: pairing.port)
-        try await installer.installSignedIPA(at: archive)
+        try await installer.installSignedIPA(at: signedArchive)
     }
 
     private static func accepts(_ url: URL) -> Bool {

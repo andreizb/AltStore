@@ -6,6 +6,12 @@ struct IPAPackage {
     private static let limit = 1024 * 1024
 
     static func verifySignedTVPackage(at url: URL, bundleIdentifier: String, sha256: String?) throws {
+        guard try inspect(at: url, bundleIdentifier: bundleIdentifier, sha256: sha256).hasSigningFiles else {
+            throw CatalogInstallError.missingSignature
+        }
+    }
+
+    static func inspect(at url: URL, bundleIdentifier: String, sha256: String?) throws -> (appPath: String, hasSigningFiles: Bool) {
         if let sha256 { try verifyChecksum(of: url, expected: sha256) }
         guard let archive = try? Archive(url: url, accessMode: .read, pathEncoding: nil) else {
             throw CatalogInstallError.invalidIPA
@@ -43,11 +49,10 @@ struct IPAPackage {
         }
         guard info.CFBundleIdentifier == bundleIdentifier else { throw CatalogInstallError.wrongBundle }
 
-        let appPath = manifest.path.dropLast("Info.plist".count)
-        guard archive[appPath + "embedded.mobileprovision"]?.type == .file,
-              archive[appPath + "_CodeSignature/CodeResources"]?.type == .file else {
-            throw CatalogInstallError.missingSignature
-        }
+        let appPath = String(manifest.path.dropLast("/Info.plist".count))
+        let hasSigningFiles = archive[appPath + "/embedded.mobileprovision"]?.type == .file &&
+            archive[appPath + "/_CodeSignature/CodeResources"]?.type == .file
+        return (appPath, hasSigningFiles)
     }
 
     private static func verifyChecksum(of file: URL, expected: String) throws {

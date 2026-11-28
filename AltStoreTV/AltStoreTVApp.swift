@@ -55,6 +55,9 @@ private struct SourcesView: View {
                     NavigationLink("Apple TV Pairing") {
                         PairingSettingsView()
                     }
+                    NavigationLink("Developer Signing") {
+                        DeveloperSigningSettingsView()
+                    }
                 }
             }
             .navigationTitle("AltStore")
@@ -299,10 +302,74 @@ private struct CatalogView: View {
     }
 }
 
+private struct DeveloperSigningSettingsView: View {
+    @State private var signingConfigured = false
+    @State private var message: String?
+    @State private var confirmRemoval = false
+
+    var body: some View {
+        List {
+            Section("Signing Identity") {
+                if signingConfigured {
+                    Text("A development certificate is saved in the Keychain.")
+                } else {
+                    Text("Use a development certificate and provisioning profiles for your Apple TV.")
+                }
+                Button("Import from App Data", action: importIdentity)
+                if signingConfigured {
+                    Button("Remove Signing Identity", role: .destructive) { confirmRemoval = true }
+                }
+                if let message {
+                    Text(message).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .navigationTitle("Developer Signing")
+        .onAppear(perform: loadStatus)
+        .alert("Remove Signing Identity?", isPresented: $confirmRemoval) {
+            Button("Remove", role: .destructive, action: removeIdentity)
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func loadStatus() {
+        do {
+            signingConfigured = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) != nil
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+
+    private func importIdentity() {
+        do {
+            try DeveloperSigning.importFromAppData()
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+        loadStatus()
+    }
+
+    private func removeIdentity() {
+        do {
+            try DeviceKeychain.delete(.signing)
+            signingConfigured = false
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+    }
+}
+
 private struct AppDetailsView: View {
+    private struct Installation: Equatable {
+        let index: Int
+        let sign: Bool
+    }
+
     let app: SourceCatalog.App
     @State private var selectedVersion: Int?
-    @State private var installingVersion: Int?
+    @State private var installation: Installation?
     @State private var confirmInstall = false
     @State private var installStatus: String?
 
@@ -336,17 +403,17 @@ private struct AppDetailsView: View {
                                 HStack {
                                     Text(version.version)
                                     Spacer()
-                                    Text("Install Signed IPA")
+                                    Text("Install")
                                 }
                             }
-                            .disabled(installingVersion != nil)
+                            .disabled(installation != nil)
                         } else {
                             Text(version.version)
                         }
                     }
                 }
             }
-            if installingVersion != nil {
+            if installation != nil {
                 ProgressView("Installing")
             }
             if let installStatus {
@@ -354,22 +421,22 @@ private struct AppDetailsView: View {
             }
         }
         .navigationTitle(app.name)
-        .alert("Install Signed IPA?", isPresented: $confirmInstall) {
-            Button("Install") {
-                installStatus = nil
-                installingVersion = selectedVersion
-            }
+        .alert("Install App?", isPresented: $confirmInstall) {
+            Button("Sign and Install") { startInstallation(sign: true) }
+            Button("Install Signed IPA") { startInstallation(sign: false) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This version needs to be signed for your Apple TV.")
+            Text("Choose the signing identity from Setup or use an IPA already signed for this Apple TV.")
         }
-        .task(id: installingVersion) {
-            guard let index = installingVersion else { return }
-            defer { installingVersion = nil }
+        .task(id: installation) {
+            guard let request = installation else { return }
+            defer { installation = nil }
             do {
                 guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
-                try await CatalogInstaller.installSignedIPA(
-                    app.versions[index], bundleIdentifier: app.bundleIdentifier, pairing: pairing
+                let signing = try request.sign ? DeviceKeychain.load(DeveloperSigning.self, account: .signing) : nil
+                if request.sign && signing == nil { throw DeveloperSigningError.missingIdentity }
+                try await CatalogInstaller.install(
+                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, pairing: pairing, signing: signing
                 )
                 try Task.checkCancellation()
                 installStatus = String(localized: "App installed.")
@@ -378,5 +445,11 @@ private struct AppDetailsView: View {
                 installStatus = error.localizedDescription
             }
         }
+    }
+
+    private func startInstallation(sign: Bool) {
+        guard let index = selectedVersion else { return }
+        installStatus = nil
+        installation = Installation(index: index, sign: sign)
     }
 }
