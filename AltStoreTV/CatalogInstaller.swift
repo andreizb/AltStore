@@ -53,6 +53,7 @@ enum CatalogInstaller {
 }
 
 enum CatalogInstallError: LocalizedError {
+    case busy
     case missingPairing
     case invalidDownloadURL
     case downloadFailed
@@ -64,6 +65,8 @@ enum CatalogInstallError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .busy:
+            return NSLocalizedString("Wait for the current installation or refresh to finish.", comment: "Another app operation is running")
         case .missingPairing:
             return NSLocalizedString("Verify your pairing in Setup before installing apps.", comment: "Install needs pairing")
         case .invalidDownloadURL:

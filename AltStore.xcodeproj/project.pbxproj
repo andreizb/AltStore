@@ -20,6 +20,8 @@
 		F42A17C1000000000000001F /* AltSign-Dynamic in Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C10000000000000020 /* AltSign-Dynamic */; };
 		F42A17C10000000000000021 /* AltSign-Dynamic in Embed Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C10000000000000020 /* AltSign-Dynamic */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F42A17C10000000000000023 /* AppleProvisioning.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000024 /* AppleProvisioning.swift */; };
+		F42A17C10000000000000025 /* AppLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000026 /* AppLibrary.swift */; };
+		F42A17C10000000000000027 /* MyAppsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000028 /* MyAppsView.swift */; };
 		A1D014260001000000000001 /* RemoteAnisetteDataFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */; };
 		2A77E3D272F3D92436FAC272 /* Pods_AltStore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C9EEAA842DA87A88A870053B /* Pods_AltStore.framework */; };
 		82D6ED8A2EEA137A009DC668 /* TaskGroup+Collated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D6ED892EEA137A009DC668 /* TaskGroup+Collated.swift */; };
@@ -892,6 +894,8 @@
 		F42A17C10000000000000019 /* CatalogInstaller.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogInstaller.swift; sourceTree = "<group>"; };
 		F42A17C1000000000000001E /* DeveloperSigning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperSigning.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000024 /* AppleProvisioning.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleProvisioning.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000026 /* AppLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLibrary.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000028 /* MyAppsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MyAppsView.swift; sourceTree = "<group>"; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
 		11611D46F8A7C8B928E8156B /* Pods-AltServer.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.debug.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.debug.xcconfig"; sourceTree = "<group>"; };
 		589BA531D903B28F292063E5 /* Pods-AltServer.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-AltServer.release.xcconfig"; path = "Target Support Files/Pods-AltServer/Pods-AltServer.release.xcconfig"; sourceTree = "<group>"; };
@@ -1525,6 +1529,8 @@
 				F42A17C10000000000000019 /* CatalogInstaller.swift */,
 				F42A17C1000000000000001E /* DeveloperSigning.swift */,
 				F42A17C10000000000000024 /* AppleProvisioning.swift */,
+				F42A17C10000000000000026 /* AppLibrary.swift */,
+				F42A17C10000000000000028 /* MyAppsView.swift */,
 			);
 			path = AltStoreTV;
 			sourceTree = "<group>";
@@ -3525,6 +3531,8 @@
 				F42A17C10000000000000018 /* CatalogInstaller.swift in Sources */,
 				F42A17C1000000000000001D /* DeveloperSigning.swift in Sources */,
 				F42A17C10000000000000023 /* AppleProvisioning.swift in Sources */,
+				F42A17C10000000000000025 /* AppLibrary.swift in Sources */,
+				F42A17C10000000000000027 /* MyAppsView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

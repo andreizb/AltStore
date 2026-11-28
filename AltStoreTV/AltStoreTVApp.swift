@@ -3,9 +3,12 @@ import SwiftUI
 
 @main
 struct AltStoreTVApp: App {
+    @StateObject private var library = AppLibrary()
+
     var body: some Scene {
         WindowGroup {
             SourcesView()
+                .environmentObject(library)
         }
     }
 }
@@ -28,6 +31,9 @@ private struct SourcesView: View {
     var body: some View {
         NavigationStack {
             List {
+                NavigationLink("My Apps") {
+                    MyAppsView()
+                }
                 Section("Sources") {
                     Button("Add Source") {
                         addingSource = true
@@ -362,18 +368,13 @@ private struct DeveloperSigningSettingsView: View {
 }
 
 private struct AppDetailsView: View {
-    private enum Mode: Equatable {
-        case signedIPA
-        case sign
-        case renew
-    }
-
     private struct Installation: Equatable {
         let index: Int
-        let mode: Mode
+        let method: InstallationMethod
     }
 
     let app: SourceCatalog.App
+    @EnvironmentObject private var library: AppLibrary
     @State private var selectedVersion: Int?
     @State private var installation: Installation?
     @State private var confirmInstall = false
@@ -412,7 +413,7 @@ private struct AppDetailsView: View {
                                     Text("Install")
                                 }
                             }
-                            .disabled(installation != nil)
+                            .disabled(installation != nil || library.isBusy)
                         } else {
                             Text(version.version)
                         }
@@ -428,9 +429,9 @@ private struct AppDetailsView: View {
         }
         .navigationTitle(app.name)
         .alert("Install App?", isPresented: $confirmInstall) {
-            Button("Sign and Install") { startInstallation(mode: .sign) }
-            Button("Renew Profile and Install") { startInstallation(mode: .renew) }
-            Button("Install Signed IPA") { startInstallation(mode: .signedIPA) }
+            Button("Sign and Install") { startInstallation(method: .sign) }
+            Button("Renew Profile and Install") { startInstallation(method: .renew) }
+            Button("Install Signed IPA") { startInstallation(method: .signedIPA) }
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Renewal uses the App Store Connect key from Setup.")
@@ -439,16 +440,12 @@ private struct AppDetailsView: View {
             guard let request = installation else { return }
             defer { installation = nil }
             do {
-                guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
-                let needsIdentity = request.mode != .signedIPA
-                let signing = try needsIdentity ? DeviceKeychain.load(DeveloperSigning.self, account: .signing) : nil
-                if needsIdentity && signing == nil { throw DeveloperSigningError.missingIdentity }
-                let expiration = try await CatalogInstaller.install(
-                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, pairing: pairing,
-                    signing: signing, renewProfiles: request.mode == .renew
+                let installed = try await library.install(
+                    app.versions[request.index], bundleIdentifier: app.bundleIdentifier, name: app.name,
+                    method: request.method
                 )
                 try Task.checkCancellation()
-                if let expiration {
+                if let expiration = installed.expiration {
                     let expires = expiration.formatted(date: .abbreviated, time: .omitted)
                     installStatus = String(localized: "App installed. Provisioning expires \(expires).")
                 } else {
@@ -461,9 +458,9 @@ private struct AppDetailsView: View {
         }
     }
 
-    private func startInstallation(mode: Mode) {
+    private func startInstallation(method: InstallationMethod) {
         guard let index = selectedVersion else { return }
         installStatus = nil
-        installation = Installation(index: index, mode: mode)
+        installation = Installation(index: index, method: method)
     }
 }

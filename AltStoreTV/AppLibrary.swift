@@ -1,0 +1,115 @@
+import Combine
+import Foundation
+
+enum InstallationMethod: String, Codable {
+    case signedIPA
+    case sign
+    case renew
+}
+
+struct InstalledApp: Codable, Identifiable {
+    let bundleIdentifier: String
+    let name: String
+    let version: SourceCatalog.Version
+    let method: InstallationMethod
+    let expiration: Date?
+
+    var id: String { bundleIdentifier }
+    var canRefresh: Bool { method == .renew }
+}
+
+@MainActor
+final class AppLibrary: ObservableObject {
+    private static let storageKey = "installedApps"
+
+    @Published private(set) var apps: [InstalledApp]
+    @Published private(set) var isBusy = false
+    @Published private(set) var activeApp: String?
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        if let data = defaults.data(forKey: Self.storageKey) {
+            apps = (try? PropertyListDecoder().decode([InstalledApp].self, from: data)) ?? []
+        } else {
+            apps = []
+        }
+    }
+
+    func install(
+        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod
+    ) async throws -> InstalledApp {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        isBusy = true
+        defer { isBusy = false }
+        guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
+
+        let signing: DeveloperSigning?
+        if method == .signedIPA {
+            signing = nil
+        } else {
+            guard let identity = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) else {
+                throw DeveloperSigningError.missingIdentity
+            }
+            signing = identity
+        }
+        return try await installVersion(
+            version, bundleIdentifier: bundleIdentifier, name: name, method: method, pairing: pairing, signing: signing
+        )
+    }
+
+    func refresh(_ identifiers: [String]) async throws -> (total: Int, failures: [String: String]) {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        let selection = Set(identifiers)
+        let selected = apps.filter { $0.canRefresh && selection.contains($0.id) }
+        guard !selected.isEmpty else { return (0, [:]) }
+
+        isBusy = true
+        defer { isBusy = false }
+        guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
+        guard let signing = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) else {
+            throw DeveloperSigningError.missingIdentity
+        }
+        guard signing.provisioningKey != nil else { throw AppleProvisioningError.invalidKey }
+
+        var failures: [String: String] = [:]
+        for app in selected {
+            try Task.checkCancellation()
+            do {
+                _ = try await installVersion(
+                    app.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                    method: .renew, pairing: pairing, signing: signing
+                )
+            } catch {
+                try Task.checkCancellation()
+                failures[app.id] = error.localizedDescription
+            }
+        }
+        return (selected.count, failures)
+    }
+
+    private func installVersion(
+        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod,
+        pairing: PairingConfiguration, signing: DeveloperSigning?
+    ) async throws -> InstalledApp {
+        activeApp = bundleIdentifier
+        defer { activeApp = nil }
+        let expiration = try await CatalogInstaller.install(
+            version, bundleIdentifier: bundleIdentifier, pairing: pairing,
+            signing: signing, renewProfiles: method == .renew
+        )
+        let installed = InstalledApp(
+            bundleIdentifier: bundleIdentifier, name: name, version: version, method: method, expiration: expiration
+        )
+        var updated = apps
+        if let index = updated.firstIndex(where: { $0.id == installed.id }) {
+            updated[index] = installed
+        } else {
+            updated.append(installed)
+        }
+        defaults.set(try PropertyListEncoder().encode(updated), forKey: Self.storageKey)
+        apps = updated
+        return installed
+    }
+}

@@ -81,7 +81,7 @@ struct SourceCatalog: Decodable {
         }
     }
 
-    struct Version: Decodable {
+    struct Version: Codable {
         let version: String
         let downloadURL: URL?
         let sha256: String?
