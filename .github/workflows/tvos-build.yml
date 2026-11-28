@@ -1,0 +1,31 @@
+name: tvOS build
+
+on:
+  push:
+    branches: [tvos-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install Rust targets
+        run: rustup target add --toolchain stable aarch64-apple-tvos aarch64-apple-tvos-sim
+      - name: Build the device transport library
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: bash AltStoreTV/build-idevice.sh
+      - name: Build AltStore for Apple TV and the simulator
+        run: |
+          for destination in 'generic/platform=tvOS' 'generic/platform=tvOS Simulator'; do
+            xcodebuild -workspace AltStore.xcworkspace -scheme AltStoreTV \
+              -destination "$destination" \
+              -derivedDataPath build/AltStoreTV CODE_SIGNING_ALLOWED=NO build
+          done
