@@ -5,6 +5,7 @@ import argparse
 import getpass
 import os
 import plistlib
+import re
 import uuid
 import warnings
 from pathlib import Path
@@ -34,6 +35,14 @@ def pairing_setup(record_path, port):
     return {"record": record_bytes, "port": port}
 
 
+def bundle_identifier_pair(value):
+    original, separator, installed = value.partition("=")
+    pattern = r"[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+"
+    if not separator or not all(re.fullmatch(pattern, identifier) for identifier in (original, installed)):
+        raise argparse.ArgumentTypeError("Use ORIGINAL=REGISTERED for two valid bundle identifiers.")
+    return original, installed
+
+
 def signing_setup(args):
     signing = {
         "certificate": args.certificate.read_bytes(),
@@ -46,6 +55,8 @@ def signing_setup(args):
             "keyID": args.key_id,
             "privateKeyPEM": args.team_key.read_text(encoding="utf-8"),
         }
+    if args.bundle_id:
+        signing["bundleIdentifiers"] = dict(args.bundle_id)
 
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
@@ -87,6 +98,8 @@ def main():
     parser.add_argument("--certificate", type=Path, help="Optional development PKCS#12 file")
     parser.add_argument("--device-id", help="Apple TV device identifier for signing")
     parser.add_argument("--profile", action="append", default=[], type=Path, help="A tvOS development profile, repeat for each app or extension")
+    parser.add_argument("--bundle-id", action="append", default=[], type=bundle_identifier_pair,
+                        metavar="ORIGINAL=REGISTERED", help="An alternate registered bundle identifier for a catalog app")
     parser.add_argument("--team-key", type=Path, help="Optional App Store Connect team .p8 key for renewal")
     parser.add_argument("--issuer-id", help="App Store Connect team API issuer ID")
     parser.add_argument("--key-id", help="App Store Connect team API key ID")
@@ -97,10 +110,15 @@ def main():
     team_fields = (args.team_key, args.issuer_id, args.key_id)
     if any(team_fields) and not all(team_fields):
         parser.error("Provide --team-key, --issuer-id, and --key-id together.")
-    if not args.certificate and (args.device_id or args.profile or args.team_key):
+    if not args.certificate and (args.device_id or args.profile or args.team_key or args.bundle_id):
         parser.error("Signing options require --certificate.")
     if args.certificate and (not args.device_id or not (args.profile or args.team_key)):
         parser.error("Provide --device-id and at least one --profile or an App Store Connect team key.")
+    if any(len(set(identifiers)) != len(args.bundle_id) for identifiers in (
+        (original.lower() for original, _ in args.bundle_id),
+        (installed.lower() for _, installed in args.bundle_id),
+    )):
+        parser.error("Each original and registered bundle identifier can be used once.")
 
     try:
         configurations = {"AltStorePairing.plist": pairing_setup(args.pairing_record, args.port)}

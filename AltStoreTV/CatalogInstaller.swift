@@ -2,7 +2,8 @@ import Foundation
 
 enum CatalogInstaller {
     static func install(
-        _ version: SourceCatalog.Version, bundleIdentifier: String, pairing: PairingConfiguration,
+        _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
+        pairing: PairingConfiguration,
         signing: DeveloperSigning?, renewProfiles: Bool
     ) async throws -> Date? {
         guard let source = version.downloadURL, accepts(source) else {
@@ -28,12 +29,14 @@ enum CatalogInstaller {
         if let signing {
             let input = try IPAPackage.inspect(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
             try Task.checkCancellation()
+            let replacement = installedIdentifier == bundleIdentifier ? nil : (original: bundleIdentifier, installed: installedIdentifier)
             let signed = try await signing.sign(
-                archive: archive, appPath: input.appPath, in: directory, renewProfiles: renewProfiles
+                archive: archive, appPath: input.appPath, in: directory, renewProfiles: renewProfiles,
+                replacingBundleIdentifier: replacement
             )
             signedArchive = signed.archive
             expiration = signed.expires
-            try IPAPackage.verifySignedTVPackage(at: signedArchive, bundleIdentifier: bundleIdentifier, sha256: nil)
+            try IPAPackage.verifySignedTVPackage(at: signedArchive, bundleIdentifier: installedIdentifier, sha256: nil)
         } else {
             try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: bundleIdentifier, sha256: version.sha256)
             signedArchive = archive
@@ -62,6 +65,8 @@ enum CatalogInstallError: LocalizedError {
     case wrongPlatform
     case wrongBundle
     case missingSignature
+    case bundleIdentifierInUse(String)
+    case remappingRequiresSigning
 
     var errorDescription: String? {
         switch self {
@@ -83,6 +88,11 @@ enum CatalogInstallError: LocalizedError {
             return NSLocalizedString("The app in this IPA differs from the app listed in the source.", comment: "IPA bundle ID mismatch")
         case .missingSignature:
             return NSLocalizedString("This IPA needs a signature and provisioning profile for your Apple TV.", comment: "IPA signature missing")
+        case .bundleIdentifierInUse(let identifier):
+            let format = NSLocalizedString("The bundle identifier %@ is already used by AltStore or another app.", comment: "Install bundle identifier collision")
+            return String(format: format, identifier)
+        case .remappingRequiresSigning:
+            return NSLocalizedString("Choose a signing option to keep this app's installed bundle identifier.", comment: "Install update for a renamed app")
         }
     }
 }

@@ -9,6 +9,7 @@ struct DeveloperSigning: Codable {
     let deviceIdentifier: String
     let profiles: [Data]
     let provisioningKey: AppleProvisioningKey?
+    let bundleIdentifiers: [String: String]?
 
     static var altStoreExpiration: Date? { installedProfile(in: .main)?.expirationDate }
 
@@ -23,6 +24,15 @@ struct DeveloperSigning: Codable {
     static func importFromAppData() throws {
         let url = try SetupAppData.file(named: "AltStoreSigning.plist")
         let configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: Data(contentsOf: url))
+        if let identifiers = configuration.bundleIdentifiers {
+            guard identifiers.keys.allSatisfy(IPAPackage.isBundleIdentifier),
+                  identifiers.values.allSatisfy(IPAPackage.isBundleIdentifier),
+                  Set(identifiers.keys.map { $0.lowercased() }).count == identifiers.count,
+                  Set(identifiers.values.map { $0.lowercased() }).count == identifiers.count,
+                  !identifiers.values.contains(where: { Bundle.main.bundleIdentifier?.caseInsensitiveCompare($0) == .orderedSame }) else {
+                throw DeveloperSigningError.invalidBundleIdentifierMapping
+            }
+        }
         let certificate = try configuration.signingCertificate()
         if let key = configuration.provisioningKey {
             _ = try key.authorization()
@@ -34,7 +44,8 @@ struct DeveloperSigning: Codable {
     }
 
     func sign(
-        archive: URL, appPath: String, in directory: URL, renewProfiles: Bool
+        archive: URL, appPath: String, in directory: URL, renewProfiles: Bool,
+        replacingBundleIdentifier: (original: String, installed: String)? = nil
     ) async throws -> (archive: URL, expires: Date) {
         let certificate = try signingCertificate()
         let importedProfiles = renewProfiles ? nil : try authorizedProfiles(profiles, for: certificate)
@@ -53,7 +64,13 @@ struct DeveloperSigning: Codable {
         }
         try fileManager.moveItem(at: inputApp, to: appURL)
 
-        let expiration = try await signApp(at: appURL, certificate: certificate, importedProfiles: importedProfiles)
+        if let identifiers = replacingBundleIdentifier {
+            try IPAPackage.remapBundleIdentifiers(at: appURL, from: identifiers.original, to: identifiers.installed)
+        }
+        let expiration = try await signApp(
+            at: appURL, certificate: certificate, importedProfiles: importedProfiles,
+            remappedBundleIdentifier: replacingBundleIdentifier != nil
+        )
         return (try Self.package(payload, in: directory), expiration)
     }
 
@@ -81,12 +98,16 @@ struct DeveloperSigning: Codable {
 
     private func signApp(
         at appURL: URL, certificate: ALTCertificate, importedProfiles: [String: ALTProvisioningProfile]? = nil,
-        replacing installedProfile: ALTProvisioningProfile? = nil
+        replacing installedProfile: ALTProvisioningProfile? = nil, remappedBundleIdentifier: Bool = false
     ) async throws -> Date {
         guard let app = ALTApplication(fileURL: appURL) else { throw CatalogInstallError.invalidIPA }
         let applications = [app] + Array(app.appExtensions)
         for application in applications {
             guard !application.hasPrivateEntitlements else { throw DeveloperSigningError.unsupportedEntitlements }
+            if remappedBundleIdentifier,
+               application.entitlements[.keychainAccessGroups] != nil || application.entitlements[.appGroups] != nil {
+                throw DeveloperSigningError.unsupportedRemappedEntitlements
+            }
             if let groups = application.entitlements[.keychainAccessGroups] {
                 guard let groups = groups as? [String],
                       groups.allSatisfy({ $0.split(separator: ".").count >= 2 }) else {
@@ -211,6 +232,8 @@ enum DeveloperSigningError: LocalizedError {
     case missingAltStoreProfile
     case altStoreTeamMismatch
     case altStoreProfileNotExtended
+    case invalidBundleIdentifierMapping
+    case unsupportedRemappedEntitlements
 
     var errorDescription: String? {
         switch self {
@@ -233,6 +256,10 @@ enum DeveloperSigningError: LocalizedError {
             return NSLocalizedString("Use the same Apple Developer team that signed this copy of AltStore.", comment: "AltStore self refresh")
         case .altStoreProfileNotExtended:
             return NSLocalizedString("Apple did not issue a profile with a later expiration date for AltStore.", comment: "AltStore self refresh")
+        case .invalidBundleIdentifierMapping:
+            return NSLocalizedString("Check the bundle identifiers in the signing setup file.", comment: "Invalid signing bundle identifiers")
+        case .unsupportedRemappedEntitlements:
+            return NSLocalizedString("This app needs its original bundle identifier for App Groups or Keychain groups.", comment: "Signing with a different bundle identifier")
         }
     }
 }

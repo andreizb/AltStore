@@ -115,6 +115,12 @@ If the saved port stops responding, AltStore checks Bonjour for the pairing serv
 
 Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
 
+### Use a bundle identifier registered to your team
+
+If the catalog app's bundle ID belongs to another developer, register an alternate ID with your Apple Developer team and add `--bundle-id "com.example.player=com.yourteam.player"` to the setup command. Repeat the option for each app with an alternate ID. An extension such as `com.example.player.TopShelf` needs the corresponding registered ID `com.yourteam.player.TopShelf`. For imported profiles, use profiles issued for the alternate app and extension IDs.
+
+Choose **Sign and Install** or **Renew Profile and Install**. AltStore checks the IPA against the source's original bundle ID before signing, then records the installed ID for subsequent installs and refreshes. Configure the alternate ID before the first install. Apps with explicit App Groups or Keychain groups need their original identifiers in this workflow.
+
 ### Renew AltStore itself
 
 Before AltStore's own profile expires, open **My Apps** and select **Refresh** on the **AltStore** row. Use a certificate and team key from the Apple Developer team that signed the initial install. AltStore makes a temporary copy of its installed app, requests a new profile with the same application identifier, and reinstalls the signed copy through LocalDevVPN when Apple provides a later expiration date. This uses the existing on-device copy, so there is no AltStore source URL to set up.

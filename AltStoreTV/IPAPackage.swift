@@ -4,6 +4,58 @@ import ZIPFoundation
 
 struct IPAPackage {
     private static let limit = 1024 * 1024
+    private static let bundleIdentifierCharacters = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.")
+
+    static func isBundleIdentifier(_ value: String) -> Bool {
+        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count > 1 && parts.allSatisfy { !$0.isEmpty } &&
+            value.unicodeScalars.allSatisfy(bundleIdentifierCharacters.contains)
+    }
+
+    static func remapBundleIdentifiers(at app: URL, from original: String, to installed: String) throws {
+        guard isBundleIdentifier(original), isBundleIdentifier(installed) else {
+            throw DeveloperSigningError.invalidBundleIdentifierMapping
+        }
+        let fileManager = FileManager.default
+        let plugins = app.appendingPathComponent("PlugIns", isDirectory: true)
+        var bundles = [app]
+        if fileManager.fileExists(atPath: plugins.path) {
+            let values = try plugins.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink == false else { throw CatalogInstallError.invalidIPA }
+            bundles += try fileManager.contentsOfDirectory(at: plugins, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension.lowercased() == "appex" }
+        }
+
+        var manifests: [(url: URL, data: Data)] = []
+        var identifiers: Set<String> = []
+        for bundle in bundles {
+            let url = bundle.appendingPathComponent("Info.plist")
+            let bundleValues = try bundle.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            let manifestValues = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard bundleValues.isDirectory == true, bundleValues.isSymbolicLink == false,
+                  manifestValues.isRegularFile == true, manifestValues.isSymbolicLink == false,
+                  let size = manifestValues.fileSize, size <= limit,
+                  var info = try PropertyListSerialization.propertyList(from: Data(contentsOf: url), format: nil) as? [String: Any],
+                  let identifier = info["CFBundleIdentifier"] as? String,
+                  isBundleIdentifier(identifier), identifiers.insert(identifier).inserted else {
+                throw CatalogInstallError.invalidIPA
+            }
+            guard bundle == app ? identifier == original : identifier.hasPrefix(original + ".") else {
+                throw DeveloperSigningError.invalidBundleIdentifierMapping
+            }
+            let newIdentifier = installed + identifier.dropFirst(original.count)
+            info["CFBundleIdentifier"] = newIdentifier
+            if let tasks = info["BGTaskSchedulerPermittedIdentifiers"] as? [String] {
+                info["BGTaskSchedulerPermittedIdentifiers"] = tasks.map { task in
+                    task.hasPrefix(identifier + ".") ? newIdentifier + task.dropFirst(identifier.count) : task
+                }
+            }
+            manifests.append((url, try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0)))
+        }
+        for manifest in manifests {
+            try manifest.data.write(to: manifest.url, options: .atomic)
+        }
+    }
 
     static func verifySignedTVPackage(at url: URL, bundleIdentifier: String, sha256: String?) throws {
         guard try inspect(at: url, bundleIdentifier: bundleIdentifier, sha256: sha256).hasSigningFiles else {

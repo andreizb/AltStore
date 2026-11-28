@@ -9,12 +9,14 @@ enum InstallationMethod: String, Codable {
 
 struct InstalledApp: Codable, Identifiable {
     let bundleIdentifier: String
+    let signedBundleIdentifier: String?
     let name: String
     let version: SourceCatalog.Version
     let method: InstallationMethod
     let expiration: Date?
 
     var id: String { bundleIdentifier }
+    var installedBundleIdentifier: String { signedBundleIdentifier ?? bundleIdentifier }
     var canRefresh: Bool { method == .renew }
 }
 
@@ -54,8 +56,14 @@ final class AppLibrary: ObservableObject {
             }
             signing = identity
         }
+        let previous = apps.first { $0.id == bundleIdentifier }
+        let installedIdentifier = previous?.installedBundleIdentifier ?? signing?.bundleIdentifiers?[bundleIdentifier] ?? bundleIdentifier
+        if signing == nil, installedIdentifier != bundleIdentifier {
+            throw CatalogInstallError.remappingRequiresSigning
+        }
         return try await installVersion(
-            version, bundleIdentifier: bundleIdentifier, name: name, method: method, pairing: pairing, signing: signing
+            version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, name: name,
+            method: method, pairing: pairing, signing: signing
         )
     }
 
@@ -75,7 +83,7 @@ final class AppLibrary: ObservableObject {
             try Task.checkCancellation()
             do {
                 _ = try await installVersion(
-                    app.version, bundleIdentifier: app.bundleIdentifier, name: app.name,
+                    app.version, bundleIdentifier: app.bundleIdentifier, installedAs: app.installedBundleIdentifier, name: app.name,
                     method: .renew, pairing: pairing, signing: signing
                 )
             } catch {
@@ -103,17 +111,24 @@ final class AppLibrary: ObservableObject {
     }
 
     private func installVersion(
-        _ version: SourceCatalog.Version, bundleIdentifier: String, name: String, method: InstallationMethod,
+        _ version: SourceCatalog.Version, bundleIdentifier: String, installedAs installedIdentifier: String,
+        name: String, method: InstallationMethod,
         pairing: PairingConfiguration, signing: DeveloperSigning?
     ) async throws -> InstalledApp {
+        guard Bundle.main.bundleIdentifier?.caseInsensitiveCompare(installedIdentifier) != .orderedSame,
+              !apps.contains(where: { $0.id != bundleIdentifier &&
+                  $0.installedBundleIdentifier.caseInsensitiveCompare(installedIdentifier) == .orderedSame }) else {
+            throw CatalogInstallError.bundleIdentifierInUse(installedIdentifier)
+        }
         activeApp = bundleIdentifier
         defer { activeApp = nil }
         let expiration = try await CatalogInstaller.install(
-            version, bundleIdentifier: bundleIdentifier, pairing: pairing,
+            version, bundleIdentifier: bundleIdentifier, installedAs: installedIdentifier, pairing: pairing,
             signing: signing, renewProfiles: method == .renew
         )
         let installed = InstalledApp(
-            bundleIdentifier: bundleIdentifier, name: name, version: version, method: method, expiration: expiration
+            bundleIdentifier: bundleIdentifier, signedBundleIdentifier: installedIdentifier == bundleIdentifier ? nil : installedIdentifier,
+            name: name, version: version, method: method, expiration: expiration
         )
         var updated = apps
         if let index = updated.firstIndex(where: { $0.id == installed.id }) {
