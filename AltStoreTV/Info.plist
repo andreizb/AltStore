@@ -6,6 +6,20 @@
 	<array>
 		<string>io.altstore.tvos.refresh</string>
 	</array>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>AltStore Links</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>altstore</string>
+				<string>altstore-classic</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

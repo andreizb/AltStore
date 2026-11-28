@@ -27,6 +27,7 @@
 		F42A17C10000000000000029 /* PairingPortDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000002A /* PairingPortDiscovery.swift */; };
 		F42A17C1000000000000002F /* BrowseViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000030 /* BrowseViews.swift */; };
 		F42A17C10000000000000031 /* ActivityView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000032 /* ActivityView.swift */; };
+		F42A17C10000000000000033 /* StoreLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000034 /* StoreLink.swift */; };
 		A1D014260001000000000001 /* RemoteAnisetteDataFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */; };
 		2A77E3D272F3D92436FAC272 /* Pods_AltStore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C9EEAA842DA87A88A870053B /* Pods_AltStore.framework */; };
 		82D6ED8A2EEA137A009DC668 /* TaskGroup+Collated.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D6ED892EEA137A009DC668 /* TaskGroup+Collated.swift */; };
@@ -905,6 +906,7 @@
 		F42A17C1000000000000002A /* PairingPortDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingPortDiscovery.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000030 /* BrowseViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowseViews.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000032 /* ActivityView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityView.swift; sourceTree = "<group>"; };
+		F42A17C10000000000000034 /* StoreLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreLink.swift; sourceTree = "<group>"; };
 		F42A17C1000000000000002B /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = AltStoreTVSigning.xcframework; path = build/signing-tvos/AltStoreTVSigning.xcframework; sourceTree = SOURCE_ROOT; };
 		A1D014260001000000000002 /* RemoteAnisetteDataFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteAnisetteDataFetcher.swift; sourceTree = "<group>"; };
@@ -1546,6 +1548,7 @@
 				F42A17C1000000000000002A /* PairingPortDiscovery.swift */,
 				F42A17C10000000000000030 /* BrowseViews.swift */,
 				F42A17C10000000000000032 /* ActivityView.swift */,
+				F42A17C10000000000000034 /* StoreLink.swift */,
 				F42A17C1000000000000002B /* Info.plist */,
 				F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */,
 			);
@@ -3552,6 +3555,7 @@
 				F42A17C10000000000000029 /* PairingPortDiscovery.swift in Sources */,
 				F42A17C1000000000000002F /* BrowseViews.swift in Sources */,
 				F42A17C10000000000000031 /* ActivityView.swift in Sources */,
+				F42A17C10000000000000033 /* StoreLink.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

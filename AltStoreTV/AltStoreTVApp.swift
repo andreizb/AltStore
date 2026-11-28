@@ -114,11 +114,27 @@ struct SavedSource: Codable, Identifiable, Sendable {
 private struct StoreView: View {
     private enum Tab: Hashable { case browse, news, apps, sources, settings }
 
+    private enum StoreSheet: Identifiable {
+        case source(URL?)
+        case install(URL?)
+
+        var id: String {
+            switch self {
+            case .source: "source"
+            case .install: "install"
+            }
+        }
+    }
+
+    @EnvironmentObject private var library: AppLibrary
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("savedSources") private var savedSources = Data()
     @AppStorage("backgroundRefresh") private var backgroundRefresh = false
     @AppStorage("backgroundRefreshStatus") private var backgroundRefreshStatus = ""
-    @State private var addingSource = false
+    @State private var sheet: StoreSheet?
+    @State private var browsePath: [BrowseAppRoute] = []
+    @State private var query = ""
+    @State private var category: String?
     @State private var reloadID = UUID()
     @State private var tab = Tab.browse
     @StateObject private var catalogs = CatalogLibrary()
@@ -129,11 +145,12 @@ private struct StoreView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack {
-                BrowseView(sources: sources, reload: { reloadID = UUID() }, addSource: {
-                    tab = .sources
-                    addingSource = true
-                })
+            NavigationStack(path: $browsePath) {
+                BrowseView(query: $query, category: $category, sources: sources, reload: { reloadID = UUID() },
+                           addSource: showAddSource)
+                    .navigationDestination(for: BrowseAppRoute.self) { route in
+                        BrowseAppDestination(route: route, sources: sources)
+                    }
             }
             .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
             .tag(Tab.browse)
@@ -143,7 +160,7 @@ private struct StoreView: View {
             .tabItem { Label("News", systemImage: "newspaper") }
             .tag(Tab.news)
             NavigationStack {
-                MyAppsView()
+                MyAppsView { sheet = .install(nil) }
             }
             .tabItem { Label("My Apps", systemImage: "app.badge") }
             .tag(Tab.apps)
@@ -179,11 +196,23 @@ private struct StoreView: View {
         .task(id: CatalogLoadID(urls: sources.map(\.url), reloadID: reloadID)) {
             await catalogs.reload(sources)
         }
+        .sheet(item: $sheet) { destination in
+            switch destination {
+            case .source(let url):
+                AddSourceView(address: url?.absoluteString ?? "") { source, catalog in
+                    try save(sources.filter { $0.id != source.id } + [source])
+                    catalogs.store(catalog, for: source.url)
+                }
+            case .install(let url):
+                InstallIPAView(address: url?.absoluteString ?? "")
+            }
+        }
+        .onOpenURL(perform: openLink)
     }
 
     private var sourcesList: some View {
         List {
-            Button("Add Source") { addingSource = true }
+            Button("Add Source", action: showAddSource)
             if sources.isEmpty {
                 Text("Add an AltStore source that publishes apps for Apple TV.")
                     .foregroundStyle(.secondary)
@@ -209,10 +238,30 @@ private struct StoreView: View {
             }
         }
         .navigationTitle("Sources")
-        .sheet(isPresented: $addingSource) {
-            AddSourceView { source in
-                try save(sources.filter { $0.id != source.id } + [source])
-            }
+    }
+
+    private func showAddSource() {
+        tab = .sources
+        sheet = .source(nil)
+    }
+
+    private func openLink(_ url: URL) {
+        guard sheet == nil, !library.isBusy, let link = StoreLink(url: url) else { return }
+        switch link {
+        case .source(let url):
+            tab = .sources
+            sheet = .source(url)
+        case .install(let url):
+            tab = .apps
+            sheet = .install(url)
+        case .search(let text):
+            tab = .browse
+            browsePath = []
+            query = text
+            category = nil
+        case .app(let bundleIdentifier):
+            tab = .browse
+            browsePath = [BrowseAppRoute(bundleIdentifier: bundleIdentifier)]
         }
     }
 
@@ -379,10 +428,15 @@ private struct PairingSettingsView: View {
 
 private struct AddSourceView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
+    @State private var address: String
     @State private var requestedURL: URL?
     @State private var errorMessage: String?
-    let save: (SavedSource) throws -> Void
+    let save: (SavedSource, SourceCatalog) throws -> Void
+
+    init(address: String, save: @escaping (SavedSource, SourceCatalog) throws -> Void) {
+        _address = State(initialValue: address)
+        self.save = save
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 32) {
@@ -408,7 +462,7 @@ private struct AddSourceView: View {
             do {
                 let catalog = try await SourceCatalog.fetch(from: url)
                 try Task.checkCancellation()
-                try save(SavedSource(name: catalog.name, url: url))
+                try save(SavedSource(name: catalog.name, url: url), catalog)
                 dismiss()
             } catch {
                 guard !Task.isCancelled else { return }

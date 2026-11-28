@@ -13,7 +13,7 @@ struct MyAppsView: View {
     @State private var refreshErrors: [String: String] = [:]
     @State private var status: String?
     @State private var altStoreExpiration: Date?
-    @State private var showingImport = false
+    let showImport: () -> Void
 
     private var refreshable: [String] {
         library.apps.filter(\.canRefresh).map(\.id)
@@ -21,7 +21,7 @@ struct MyAppsView: View {
 
     var body: some View {
         List {
-            Button("Install IPA from URL", systemImage: "arrow.down.app") { showingImport = true }
+            Button("Install IPA from URL", systemImage: "arrow.down.app", action: showImport)
                 .disabled(library.isBusy)
             if let altStoreExpiration {
                 Button {
@@ -84,7 +84,6 @@ struct MyAppsView: View {
             }
         }
         .navigationTitle("My Apps")
-        .sheet(isPresented: $showingImport) { InstallIPAView() }
         .onAppear { altStoreExpiration = DeveloperSigning.altStoreExpiration }
         .task(id: refreshRequest) {
             guard let request = refreshRequest else { return }
@@ -221,12 +220,16 @@ private struct InstalledAppView: View {
     }
 }
 
-private struct InstallIPAView: View {
+struct InstallIPAView: View {
     @EnvironmentObject private var library: AppLibrary
     @Environment(\.dismiss) private var dismiss
-    @State private var address = ""
+    @State private var address: String
     @State private var request: InstallationMethod?
     @State private var errorMessage: String?
+
+    init(address: String) {
+        _address = State(initialValue: address)
+    }
 
     var body: some View {
         List {

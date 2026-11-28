@@ -119,6 +119,8 @@ Enable **Settings → Background Refresh** to renew eligible apps and AltStore w
 
 Open **Settings → Refresh Attempts** to review manual and automatic refreshes, and **Settings → Error Log** for installation and setup errors. Use **My Apps → Check Installed Apps** after deleting an app from the Apple TV Home Screen. AltStore keeps the original install details so you can select **Reinstall** for a missing app.
 
+On Apple TV, links using the Classic `altstore://` and `altstore-classic://` schemes can open search, find an app in a saved source, or fill in the URL for a source or IPA. Confirm adding the source or installing the IPA with the remote.
+
 Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
 
 ### Use a bundle identifier registered to your team

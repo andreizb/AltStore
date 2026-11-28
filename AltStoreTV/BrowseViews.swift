@@ -72,6 +72,42 @@ private struct CatalogEntryID: Hashable {
     let index: Int
 }
 
+struct BrowseAppRoute: Hashable {
+    let bundleIdentifier: String
+    var sourceURL: URL? = nil
+}
+
+struct BrowseAppDestination: View {
+    @EnvironmentObject private var catalogs: CatalogLibrary
+    let route: BrowseAppRoute
+    let sources: [SavedSource]
+
+    var body: some View {
+        let matches = sources.filter { source in
+            (route.sourceURL == nil || route.sourceURL == source.url) && app(in: source) != nil
+        }
+        if catalogs.loading && (route.sourceURL == nil || matches.isEmpty) {
+            ProgressView("Looking up app")
+        } else if matches.count == 1, let source = matches.first, let app = app(in: source) {
+            AppDetailsView(app: app, sourceURL: source.url)
+        } else if matches.isEmpty {
+            ContentUnavailableView("App Unavailable", systemImage: "app.dashed",
+                                   description: Text("Add an AltStore source that lists this app for Apple TV."))
+        } else {
+            List(matches) { source in
+                NavigationLink(source.name, value: BrowseAppRoute(bundleIdentifier: route.bundleIdentifier, sourceURL: source.url))
+            }
+            .navigationTitle("Choose a Source")
+        }
+    }
+
+    private func app(in source: SavedSource) -> SourceCatalog.App? {
+        catalogs.loaded[source.url]?.apps.first {
+            $0.bundleIdentifier.caseInsensitiveCompare(route.bundleIdentifier) == .orderedSame
+        }
+    }
+}
+
 struct BrowseView: View {
     private enum Sort: String, CaseIterable {
         case name = "Name", developer = "Developer", latest = "Recently Updated"
@@ -87,8 +123,8 @@ struct BrowseView: View {
     @EnvironmentObject private var catalogs: CatalogLibrary
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @State private var query = ""
-    @State private var category: String?
+    @Binding var query: String
+    @Binding var category: String?
     @AppStorage("catalogSort") private var sort = Sort.name
     let sources: [SavedSource]
     let reload: () -> Void
@@ -132,9 +168,7 @@ struct BrowseView: View {
                     if let lead = featured.first {
                         VStack(alignment: .leading, spacing: 20) {
                             Text("Featured").font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                            NavigationLink {
-                                AppDetailsView(app: lead.app, sourceURL: lead.source.url)
-                            } label: {
+                            NavigationLink(value: BrowseAppRoute(bundleIdentifier: lead.app.bundleIdentifier, sourceURL: lead.source.url)) {
                                 AppShowcase(app: lead.app, sourceName: lead.source.name, showsLink: true)
                             }
                             .buttonStyle(.card)
@@ -187,9 +221,7 @@ struct BrowseView: View {
     }
 
     private func appLink(_ entry: Entry) -> some View {
-        NavigationLink {
-            AppDetailsView(app: entry.app, sourceURL: entry.source.url)
-        } label: {
+        NavigationLink(value: BrowseAppRoute(bundleIdentifier: entry.app.bundleIdentifier, sourceURL: entry.source.url)) {
             CatalogAppTile(app: entry.app, sourceName: entry.source.name)
         }
         .buttonStyle(.card)
