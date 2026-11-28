@@ -19,6 +19,7 @@ enum DeviceKeychain {
     enum Account: String {
         case pairing = "device-pairing"
         case signing = "signing-identity"
+        case certificateRequest = "development-certificate-request"
     }
 
     private static func query(for account: Account) -> [String: Any] {

@@ -130,6 +130,12 @@ With the helper computer off, reopen AltStore from the Home Screen after it refr
 
 Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevVPN provides the connection for installation. If AltStore's own profile has expired, reinstall AltStore with a valid development profile before refreshing the other apps.
 
+### Renew the development certificate
+
+Open **Setup → Developer Signing → Check Certificate Expiration** to look up the active certificate using the team key. Before it expires, choose **Renew Signing Certificate** to request a new Apple Development certificate. The team key needs permission to create certificates and Apple needs an available certificate slot. AltStore generates the private key on Apple TV and saves it in the device's Keychain.
+
+Once Apple issues the certificate, use **Refresh All Apps**, then refresh AltStore itself. **Renew Profile and Install** and **Refresh** use the new certificate. **Sign and Install** uses the imported certificate and its matching profiles. If the request loses its connection, use **Check Pending Request** to recover the issued certificate after Apple lists it. [Create a certificate](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-certificates)
+
 ### Verify installation and refresh on Apple TV
 
 Build the test app on the setup Mac. Pass the HTTPS directory from which the Apple TV will download the test source and IPA.

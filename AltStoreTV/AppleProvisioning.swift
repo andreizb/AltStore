@@ -64,12 +64,7 @@ struct AppleProvisioning {
             throw AppleProvisioningError.deviceUnavailable
         }
 
-        let certificates: List<Certificate> = try await request("certificates", filters: [
-            "filter[serialNumber]": certificateSerial, "fields[certificates]": "certificateContent"
-        ])
-        guard let signingCertificate = certificates.data.first(where: { $0.attributes.certificateContent == certificate }) else {
-            throw AppleProvisioningError.certificateUnavailable
-        }
+        let signingCertificate = try await registeredCertificate(serial: certificateSerial, matching: certificate)
 
         var appIDs: [String] = []
         for identifier in bundleIdentifiers {
@@ -81,6 +76,49 @@ struct AppleProvisioning {
             profiles.append(try await profile(bundle: id, certificate: signingCertificate.id, device: device.id))
         }
         return profiles
+    }
+
+    func certificateExpiration(serial: String, matching certificate: Data) async throws -> Date {
+        let result = try await registeredCertificate(serial: serial, matching: certificate)
+        guard let expiration = result.attributes.expiration else { throw AppleProvisioningError.invalidResponse }
+        return expiration
+    }
+
+    func issueDevelopmentCertificate(csr: String) async throws -> IssuedCertificate {
+        let data = ["type": "certificates", "attributes": ["certificateType": "DEVELOPMENT", "csrContent": csr]] as [String: Any]
+        let created: Single<Certificate> = try await request("certificates", body: ["data": data])
+        guard let certificate = created.data.attributes.issuedDevelopmentCertificate else {
+            throw AppleProvisioningError.invalidResponse
+        }
+        return certificate
+    }
+
+    func findDevelopmentCertificate(matching matchesKey: (Data) -> Bool) async throws -> IssuedCertificate? {
+        let filters = ["filter[certificateType]": "DEVELOPMENT", "fields[certificates]": "certificateContent,expirationDate,certificateType",
+                       "limit": "200"]
+        var page: List<Certificate> = try await request("certificates", filters: filters)
+        var seen: Set<URL> = []
+        while true {
+            if let found = page.data.lazy.compactMap({ $0.attributes.issuedDevelopmentCertificate })
+                .first(where: { $0.expiration > Date() && matchesKey($0.data) }) {
+                return found
+            }
+            guard let next = page.links?.next else { return nil }
+            guard next.path == "/v1/certificates", seen.insert(next).inserted else {
+                throw AppleProvisioningError.invalidResponse
+            }
+            page = try await request(next)
+        }
+    }
+
+    private func registeredCertificate(serial: String, matching certificate: Data) async throws -> Resource<Certificate> {
+        let certificates: List<Certificate> = try await request("certificates", filters: [
+            "filter[serialNumber]": serial, "fields[certificates]": "certificateContent,expirationDate"
+        ])
+        guard let match = certificates.data.first(where: { $0.attributes.certificateContent == certificate }) else {
+            throw AppleProvisioningError.certificateUnavailable
+        }
+        return match
     }
 
     private func appID(for identifier: String, registerIfMissing: Bool) async throws -> String {
@@ -146,6 +184,12 @@ struct AppleProvisioning {
             components.queryItems = filters.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
         }
         guard let url = components.url else { throw AppleProvisioningError.invalidResponse }
+        return try await request(url, body: body)
+    }
+
+    private func request<Response: Decodable>(_ url: URL, body: [String: Any]? = nil) async throws -> Response {
+        guard url.scheme == "https", url.host == Self.appleHost, url.port == nil || url.port == 443,
+              url.user == nil, url.password == nil else { throw AppleProvisioningError.invalidResponse }
         var request = URLRequest(url: url)
         request.setValue(try key.authorization(), forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -165,11 +209,36 @@ struct AppleProvisioning {
         return try JSONDecoder().decode(Response.self, from: data)
     }
 
-    private struct List<Attributes: Decodable>: Decodable { let data: [Resource<Attributes>] }
+    private struct List<Attributes: Decodable>: Decodable {
+        let data: [Resource<Attributes>]
+        let links: PageLinks?
+    }
+    private struct PageLinks: Decodable { let next: URL? }
     private struct Single<Attributes: Decodable>: Decodable { let data: Resource<Attributes> }
     private struct Resource<Attributes: Decodable>: Decodable { let id: String; let attributes: Attributes }
     private struct Device: Decodable { let deviceClass: String; let status: String; let udid: String }
-    private struct Certificate: Decodable { let certificateContent: Data }
+    struct IssuedCertificate {
+        let data: Data
+        let expiration: Date
+    }
+    private struct Certificate: Decodable {
+        let certificateContent: Data
+        let certificateType: String?
+        let expirationDate: String?
+
+        var expiration: Date? {
+            guard let expirationDate else { return nil }
+            let formatter = ISO8601DateFormatter()
+            if let date = formatter.date(from: expirationDate) { return date }
+            formatter.formatOptions.insert(.withFractionalSeconds)
+            return formatter.date(from: expirationDate)
+        }
+
+        var issuedDevelopmentCertificate: IssuedCertificate? {
+            guard certificateType == "DEVELOPMENT", let expiration else { return nil }
+            return IssuedCertificate(data: certificateContent, expiration: expiration)
+        }
+    }
     private struct BundleID: Decodable { let identifier: String }
     private struct Profile: Decodable { let profileContent: Data }
 }

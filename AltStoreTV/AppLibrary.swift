@@ -22,6 +22,10 @@ struct InstalledApp: Codable, Identifiable {
 
 @MainActor
 final class AppLibrary: ObservableObject {
+    enum CertificateAction: Equatable {
+        case check, renew, recover
+    }
+
     private static let storageKey = "installedApps"
 
     @Published private(set) var apps: [InstalledApp]
@@ -102,6 +106,21 @@ final class AppLibrary: ObservableObject {
         defer { isBusy = false }
         guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
         try await renewalSigning().refreshAltStore(in: .main, pairing: pairing)
+    }
+
+    func developmentCertificateExpiration(_ action: CertificateAction) async throws -> Date {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        isBusy = true
+        defer { isBusy = false }
+        let signing = try renewalSigning()
+        switch action {
+        case .check:
+            return try await signing.certificateExpiration()
+        case .renew:
+            return try await signing.renewCertificate()
+        case .recover:
+            return try await signing.renewCertificate(recoverOnly: true)
+        }
     }
 
     private func renewalSigning() throws -> DeveloperSigning {

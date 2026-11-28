@@ -5,6 +5,16 @@ import Security
 import ZIPFoundation
 
 struct DeveloperSigning: Codable {
+    struct RenewalCertificate: Codable {
+        let data: Data
+        let privateKey: Data
+    }
+
+    private struct PendingCertificateRequest: Codable {
+        let issuerID: String
+        let privateKey: Data
+    }
+
     let certificate: Data
     let certificatePassword: String?
     let deviceIdentifier: String
@@ -12,6 +22,7 @@ struct DeveloperSigning: Codable {
     let provisioningKey: AppleProvisioningKey?
     let bundleIdentifiers: [String: String]?
     let bundleIdentifierPrefix: String?
+    let renewalCertificate: RenewalCertificate?
 
     static var altStoreExpiration: Date? { installedProfile(in: .main)?.expirationDate }
 
@@ -41,6 +52,9 @@ struct DeveloperSigning: Codable {
             }
         }
         let certificate = try configuration.signingCertificate()
+        if configuration.renewalCertificate != nil {
+            _ = try configuration.signingCertificate(renewingProfiles: true)
+        }
         if let key = configuration.provisioningKey {
             _ = try key.authorization()
         } else {
@@ -57,11 +71,70 @@ struct DeveloperSigning: Codable {
         return "\(prefix).app-\(suffix)"
     }
 
+    func certificateExpiration() async throws -> Date {
+        guard let provisioningKey else { throw AppleProvisioningError.invalidKey }
+        let signing = try signingCertificate(renewingProfiles: true)
+        guard let der = Self.certificateDER(from: signing.data) else { throw DeveloperSigningError.invalidCertificate }
+        return try await AppleProvisioning(key: provisioningKey).certificateExpiration(serial: signing.serialNumber, matching: der)
+    }
+
+    static func hasPendingCertificateRequest() throws -> Bool {
+        try DeviceKeychain.load(PendingCertificateRequest.self, account: .certificateRequest) != nil
+    }
+
+    func renewCertificate(recoverOnly: Bool = false) async throws -> Date {
+        guard let provisioningKey else { throw AppleProvisioningError.invalidKey }
+        let api = AppleProvisioning(key: provisioningKey)
+        _ = try await certificateExpiration()
+        if let pending = try DeviceKeychain.load(PendingCertificateRequest.self, account: .certificateRequest) {
+            guard pending.issuerID.caseInsensitiveCompare(provisioningKey.issuerID) == .orderedSame else {
+                throw DeveloperSigningError.certificateRequestTeamMismatch
+            }
+            guard let publicKey = Self.publicKey(forRSAPrivateKey: pending.privateKey) else {
+                throw DeveloperSigningError.invalidCertificate
+            }
+            guard let issued = try await api.findDevelopmentCertificate(matching: { Self.publicKey(forCertificate: $0) == publicKey }) else {
+                throw DeveloperSigningError.certificateRequestPending
+            }
+            return try saveRenewedCertificate(issued, privateKey: pending.privateKey)
+        }
+        guard !recoverOnly else { throw DeveloperSigningError.certificateRequestMissing }
+
+        let request = try Self.makeCertificateRequest()
+        let pending = PendingCertificateRequest(issuerID: provisioningKey.issuerID, privateKey: request.privateKey)
+        try DeviceKeychain.save(pending, account: .certificateRequest)
+        let issued: AppleProvisioning.IssuedCertificate
+        do {
+            issued = try await api.issueDevelopmentCertificate(csr: request.csr)
+        } catch AppleProvisioningError.httpStatus(let status) where [400, 401, 403, 404, 422, 429].contains(status) {
+            try DeviceKeychain.delete(.certificateRequest)
+            throw AppleProvisioningError.httpStatus(status)
+        }
+        guard Self.publicKey(forCertificate: issued.data) == request.publicKey else {
+            throw DeveloperSigningError.invalidCertificate
+        }
+        return try saveRenewedCertificate(issued, privateKey: request.privateKey)
+    }
+
+    private func saveRenewedCertificate(_ issued: AppleProvisioning.IssuedCertificate, privateKey: Data) throws -> Date {
+        guard issued.expiration > Date(), ALTCertificate(data: issued.data) != nil else {
+            throw DeveloperSigningError.invalidCertificate
+        }
+        let updated = DeveloperSigning(
+            certificate: certificate, certificatePassword: certificatePassword, deviceIdentifier: deviceIdentifier,
+            profiles: profiles, provisioningKey: provisioningKey, bundleIdentifiers: bundleIdentifiers,
+            bundleIdentifierPrefix: bundleIdentifierPrefix, renewalCertificate: RenewalCertificate(data: issued.data, privateKey: privateKey)
+        )
+        try DeviceKeychain.save(updated, account: .signing)
+        try DeviceKeychain.delete(.certificateRequest)
+        return issued.expiration
+    }
+
     func sign(
         archive: URL, appPath: String, in directory: URL, renewProfiles: Bool,
         replacingBundleIdentifier: (original: String, installed: String)? = nil
     ) async throws -> (archive: URL, expires: Date) {
-        let certificate = try signingCertificate()
+        let certificate = try signingCertificate(renewingProfiles: renewProfiles)
         let importedProfiles = renewProfiles ? nil : try authorizedProfiles(profiles, for: certificate)
         let fileManager = FileManager.default
         let extracted = directory.appendingPathComponent("Unpacked", isDirectory: true)
@@ -95,7 +168,7 @@ struct DeveloperSigning: Codable {
         guard let installedProfile = Self.installedProfile(in: bundle) else {
             throw DeveloperSigningError.missingAltStoreProfile
         }
-        let certificate = try signingCertificate()
+        let certificate = try signingCertificate(renewingProfiles: true)
         let fileManager = FileManager.default
         let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let payload = directory.appendingPathComponent("Payload", isDirectory: true)
@@ -197,7 +270,16 @@ struct DeveloperSigning: Codable {
         return signed
     }
 
-    private func signingCertificate() throws -> ALTCertificate {
+    private func signingCertificate(renewingProfiles: Bool = false) throws -> ALTCertificate {
+        if renewingProfiles, let renewalCertificate {
+            guard let certificate = ALTCertificate(data: renewalCertificate.data),
+                  let publicKey = Self.publicKey(forRSAPrivateKey: renewalCertificate.privateKey),
+                  publicKey == Self.publicKey(forCertificate: renewalCertificate.data) else {
+                throw DeveloperSigningError.invalidCertificate
+            }
+            certificate.privateKey = renewalCertificate.privateKey
+            return certificate
+        }
         let password = certificatePassword ?? ""
         let options = [kSecImportExportPassphrase as String: password] as CFDictionary
         var identities: CFArray?
@@ -232,12 +314,69 @@ struct DeveloperSigning: Codable {
     }
 
     private static func certificateDER(from pem: Data?) -> Data? {
+        der(fromPEM: pem, label: "CERTIFICATE")
+    }
+
+    private static func der(fromPEM pem: Data?, label: String) -> Data? {
         guard let pem, let text = String(data: pem, encoding: .utf8) else { return nil }
         let lines = text.split(whereSeparator: \.isNewline)
-        guard lines.first == "-----BEGIN CERTIFICATE-----", lines.last == "-----END CERTIFICATE-----" else {
+        guard lines.first == "-----BEGIN \(label)-----", lines.last == "-----END \(label)-----" else {
             return nil
         }
         return Data(base64Encoded: lines.dropFirst().dropLast().joined())
+    }
+
+    private static func publicKey(forRSAPrivateKey pem: Data) -> Data? {
+        let attributes = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeyClass as String: kSecAttrKeyClassPrivate]
+        guard let der = der(fromPEM: pem, label: "RSA PRIVATE KEY"),
+              let key = SecKeyCreateWithData(der as CFData, attributes as CFDictionary, nil),
+              let publicKey = SecKeyCopyPublicKey(key),
+              let encoded = SecKeyCopyExternalRepresentation(publicKey, nil) else { return nil }
+        return encoded as Data
+    }
+
+    private static func publicKey(forCertificate der: Data) -> Data? {
+        guard let certificate = SecCertificateCreateWithData(nil, der as CFData),
+              let key = SecCertificateCopyKey(certificate), let data = SecKeyCopyExternalRepresentation(key, nil) else { return nil }
+        return data as Data
+    }
+
+    private static func makeCertificateRequest() throws -> (csr: String, privateKey: Data, publicKey: Data) {
+        let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeRSA, kSecAttrKeySizeInBits as String: 2048]
+        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil),
+              let keyData = SecKeyCopyExternalRepresentation(key, nil),
+              let publicKey = SecKeyCopyPublicKey(key), let publicKeyData = SecKeyCopyExternalRepresentation(publicKey, nil) else {
+            throw DeveloperSigningError.certificateRequestFailed
+        }
+
+        // PKCS #10 request with a common name and an RSA subject public key.
+        let commonNameOID = Data([0x06, 0x03, 0x55, 0x04, 0x03])
+        let commonName = derElement(0x30, commonNameOID + derElement(0x0c, Data("AltStore TV".utf8)))
+        let subject = derElement(0x30, derElement(0x31, commonName))
+        let subjectKey = derElement(0x30, rsaAlgorithm(0x01) + derElement(0x03, Data([0]) + (publicKeyData as Data)))
+        let information = derElement(0x30, Data([0x02, 0x01, 0x00]) + subject + subjectKey + Data([0xa0, 0x00]))
+        guard let signature = SecKeyCreateSignature(key, .rsaSignatureMessagePKCS1v15SHA256, information as CFData, nil) else {
+            throw DeveloperSigningError.certificateRequestFailed
+        }
+        let request = derElement(0x30, information + rsaAlgorithm(0x0b) + derElement(0x03, Data([0]) + (signature as Data)))
+        let csr = pem(request, label: "CERTIFICATE REQUEST")
+        return (csr, Data(pem(keyData as Data, label: "RSA PRIVATE KEY").utf8), publicKeyData as Data)
+    }
+
+    private static func rsaAlgorithm(_ identifier: UInt8) -> Data {
+        let oid = Data([0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, identifier])
+        return derElement(0x30, oid + Data([0x05, 0x00]))
+    }
+
+    private static func derElement(_ tag: UInt8, _ value: Data) -> Data {
+        if value.count < 128 { return Data([tag, UInt8(value.count)]) + value }
+        let length = withUnsafeBytes(of: value.count.bigEndian) { Data($0.drop(while: { $0 == 0 })) }
+        return Data([tag, 0x80 | UInt8(length.count)]) + length + value
+    }
+
+    private static func pem(_ data: Data, label: String) -> String {
+        let text = data.base64EncodedString(options: [.lineLength64Characters, .endLineWithLineFeed])
+        return "-----BEGIN \(label)-----\n\(text)\n-----END \(label)-----\n"
     }
 }
 
@@ -253,6 +392,10 @@ enum DeveloperSigningError: LocalizedError {
     case altStoreProfileNotExtended
     case invalidBundleIdentifierMapping
     case unsupportedRemappedEntitlements
+    case certificateRequestFailed
+    case certificateRequestPending
+    case certificateRequestTeamMismatch
+    case certificateRequestMissing
 
     var errorDescription: String? {
         switch self {
@@ -279,6 +422,14 @@ enum DeveloperSigningError: LocalizedError {
             return NSLocalizedString("Check the bundle identifiers in the signing setup file.", comment: "Invalid signing bundle identifiers")
         case .unsupportedRemappedEntitlements:
             return NSLocalizedString("This app needs its original bundle identifier for App Groups or Keychain groups.", comment: "Signing with a different bundle identifier")
+        case .certificateRequestFailed:
+            return NSLocalizedString("Could not prepare a new Apple Development certificate request.", comment: "Development certificate renewal")
+        case .certificateRequestPending:
+            return NSLocalizedString("The certificate request is still pending. Check again after Apple lists the new certificate.", comment: "Development certificate renewal")
+        case .certificateRequestTeamMismatch:
+            return NSLocalizedString("The pending certificate request belongs to a different Apple Developer team.", comment: "Development certificate renewal")
+        case .certificateRequestMissing:
+            return NSLocalizedString("There is no pending certificate request on this Apple TV.", comment: "Development certificate renewal")
         }
     }
 }

@@ -359,9 +359,15 @@ private struct CatalogView: View {
 }
 
 private struct DeveloperSigningSettingsView: View {
+    @EnvironmentObject private var library: AppLibrary
     @State private var signingConfigured = false
+    @State private var hasTeamKey = false
+    @State private var hasPendingCertificate = false
+    @State private var checkingCertificate = false
     @State private var message: String?
     @State private var confirmRemoval = false
+    @State private var confirmRenewal = false
+    @State private var confirmDiscard = false
 
     var body: some View {
         List {
@@ -372,8 +378,26 @@ private struct DeveloperSigningSettingsView: View {
                     Text("Use a development certificate and provisioning profiles for your Apple TV.")
                 }
                 Button("Import from App Data", action: importIdentity)
+                    .disabled(library.isBusy)
                 if signingConfigured {
                     Button("Remove Signing Identity", role: .destructive) { confirmRemoval = true }
+                        .disabled(library.isBusy)
+                }
+                if hasTeamKey {
+                    Button("Check Certificate Expiration") { checkCertificate(.check) }
+                        .disabled(library.isBusy || checkingCertificate)
+                    if hasPendingCertificate {
+                        Button("Check Pending Request") { checkCertificate(.recover) }
+                            .disabled(library.isBusy || checkingCertificate)
+                        Button("Discard Pending Request", role: .destructive) { confirmDiscard = true }
+                            .disabled(library.isBusy)
+                    } else {
+                        Button("Renew Signing Certificate") { confirmRenewal = true }
+                            .disabled(library.isBusy || checkingCertificate)
+                    }
+                }
+                if checkingCertificate {
+                    ProgressView("Contacting Apple")
                 }
                 if let message {
                     Text(message).foregroundStyle(.secondary)
@@ -382,18 +406,66 @@ private struct DeveloperSigningSettingsView: View {
         }
         .navigationTitle("Developer Signing")
         .onAppear(perform: loadStatus)
+        .onChange(of: library.isBusy) { _, busy in
+            if !busy { loadStatus() }
+        }
         .alert("Remove Signing Identity?", isPresented: $confirmRemoval) {
             Button("Remove", role: .destructive, action: removeIdentity)
             Button("Cancel", role: .cancel) {}
+        }
+        .alert("Renew Signing Certificate?", isPresented: $confirmRenewal) {
+            Button("Request Certificate") { checkCertificate(.renew) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Apple will issue a new development certificate if your team has an available slot. Refresh AltStore and your apps afterward to sign them with it.")
+        }
+        .alert("Discard Pending Request?", isPresented: $confirmDiscard) {
+            Button("Discard", role: .destructive, action: discardPendingRequest)
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This removes the private key for the pending certificate request from this Apple TV.")
         }
     }
 
     private func loadStatus() {
         do {
-            signingConfigured = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) != nil
+            let signing = try DeviceKeychain.load(DeveloperSigning.self, account: .signing)
+            signingConfigured = signing != nil
+            hasTeamKey = signing?.provisioningKey != nil
+            hasPendingCertificate = try DeveloperSigning.hasPendingCertificateRequest()
         } catch {
             message = error.localizedDescription
         }
+    }
+
+    private func checkCertificate(_ action: AppLibrary.CertificateAction) {
+        guard !library.isBusy, !checkingCertificate else { return }
+        checkingCertificate = true
+        message = nil
+        Task {
+            defer {
+                checkingCertificate = false
+                loadStatus()
+            }
+            do {
+                let date = try await library.developmentCertificateExpiration(action)
+                let expiration = date.formatted(date: .abbreviated, time: .omitted)
+                message = action == .check ? String(localized: "Signing certificate expires \(expiration).") :
+                    String(localized: "New certificate expires \(expiration). Refresh AltStore and your apps.")
+            } catch {
+                message = error.localizedDescription
+            }
+        }
+    }
+
+    private func discardPendingRequest() {
+        do {
+            try DeviceKeychain.delete(.certificateRequest)
+            message = nil
+        } catch {
+            message = error.localizedDescription
+        }
+        loadStatus()
     }
 
     private func importIdentity() {
@@ -410,12 +482,13 @@ private struct DeveloperSigningSettingsView: View {
 
     private func removeIdentity() {
         do {
+            try DeviceKeychain.delete(.certificateRequest)
             try DeviceKeychain.delete(.signing)
-            signingConfigured = false
             message = nil
         } catch {
             message = error.localizedDescription
         }
+        loadStatus()
     }
 }
 
