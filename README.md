@@ -73,7 +73,7 @@ The `AltStoreTV` target browses AltStore sources, verifies pairing over LocalDev
    bash AltStoreTV/build-idevice.sh
    ```
 
-2. Open `AltStore.xcworkspace`, select the `AltStoreTV` scheme, and run it on your Apple TV using your Apple Developer team.
+2. Open `AltStore.xcworkspace`, select the `AltStoreTV` scheme, and run it on your Apple TV using your Apple Developer team. In the target's Signing & Capabilities settings, choose a bundle identifier registered to your team. Keep that identifier for future installs of AltStore.
 3. On the Apple TV, open **Settings → Remotes and Devices → Remote App and Devices**. On the computer, look up the TV's `_remotepairing-manual-pairing._tcp` service to get its network address and port. On macOS, `dns-sd -B _remotepairing-manual-pairing._tcp local` lists instances, and `dns-sd -L "<instance>" _remotepairing-manual-pairing._tcp local` resolves one.
 4. Run the pinned `pair_apple_tv` tool in a private directory, using your TV's address and port. Enter the PIN shown on your TV when prompted. The tool saves `atv_pairing_file.plist` in the current directory.
 
@@ -110,10 +110,16 @@ If the saved port stops responding, AltStore checks Bonjour for the pairing serv
 1. On the setup computer, register the Apple TV and the exact bundle IDs of the apps and their extensions with the Apple Developer team. Register the capabilities those apps need and use a development certificate from the same team.
 2. Along with `--certificate` and `--device-id`, pass `--team-key "<team key>.p8"`, `--issuer-id "<issuer ID>"`, and `--key-id "<key ID>"` to the setup command. The key needs permission to read bundle IDs, certificates, and devices and to create profiles. You can omit `--profile` when obtaining all profiles from Apple. Import the file in **Developer Signing** as above. This route uses an Apple Developer Program team with access to the App Store Connect API.
 3. In a catalog version's **Install** menu choose **Renew Profile and Install**. AltStore requests a tvOS development profile for each bundle ID and uses the saved certificate to sign and reinstall the app. It shows the earliest expiration across the app and its extensions after a successful install.
-4. Open **My Apps** to see the installed versions and their profile expiration dates. Apps installed with **Renew Profile and Install** support **Refresh** and **Refresh All**. Refresh downloads the same release and checks the source's checksum when available. Keep the release accessible at its original URL.
+4. Open **My Apps** to see the installed versions and their profile expiration dates. Apps installed with **Renew Profile and Install** support **Refresh** and **Refresh All Apps**. Refresh downloads the same release and checks the source's checksum when available. Keep the release accessible at its original URL.
 5. To verify the one-time setup, shut down the setup computer before choosing **Renew Profile and Install**. Confirm the app opens from the Apple TV Home Screen. With the computer still off, use **Refresh** in **My Apps** and confirm AltStore reports success and the app opens again.
 
 Apple documents the team-key token format and the profile creation endpoint. [API tokens](https://developer.apple.com/documentation/appstoreconnectapi/generating-tokens-for-api-requests), [Create a profile](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-profiles)
+
+### Renew AltStore itself
+
+Before AltStore's own profile expires, open **My Apps** and select **Refresh** on the **AltStore** row. Use a certificate and team key from the Apple Developer team that signed the initial install. AltStore makes a temporary copy of its installed app, requests a new profile with the same application identifier, and reinstalls the signed copy through LocalDevVPN when Apple provides a later expiration date. This uses the existing on-device copy, so there is no AltStore source URL to set up.
+
+With the helper computer off, reopen AltStore from the Home Screen after it refreshes. Confirm it displays the later expiration date in **My Apps** and that the saved pairing, signing identity, and sources still appear.
 
 ## Licensing
 

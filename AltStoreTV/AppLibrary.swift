@@ -68,10 +68,7 @@ final class AppLibrary: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
-        guard let signing = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) else {
-            throw DeveloperSigningError.missingIdentity
-        }
-        guard signing.provisioningKey != nil else { throw AppleProvisioningError.invalidKey }
+        let signing = try renewalSigning()
 
         var failures: [String: String] = [:]
         for app in selected {
@@ -87,6 +84,22 @@ final class AppLibrary: ObservableObject {
             }
         }
         return (selected.count, failures)
+    }
+
+    func refreshAltStore() async throws {
+        guard !isBusy else { throw CatalogInstallError.busy }
+        isBusy = true
+        defer { isBusy = false }
+        guard let pairing = try PairingKeychain.load() else { throw CatalogInstallError.missingPairing }
+        try await renewalSigning().refreshAltStore(in: .main, pairing: pairing)
+    }
+
+    private func renewalSigning() throws -> DeveloperSigning {
+        guard let signing = try DeviceKeychain.load(DeveloperSigning.self, account: .signing) else {
+            throw DeveloperSigningError.missingIdentity
+        }
+        guard signing.provisioningKey != nil else { throw AppleProvisioningError.invalidKey }
+        return signing
     }
 
     private func installVersion(

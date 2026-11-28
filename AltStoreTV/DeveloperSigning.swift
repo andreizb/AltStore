@@ -10,6 +10,16 @@ struct DeveloperSigning: Codable {
     let profiles: [Data]
     let provisioningKey: AppleProvisioningKey?
 
+    static var altStoreExpiration: Date? { installedProfile(in: .main)?.expirationDate }
+
+    private static func installedProfile(in bundle: Bundle) -> ALTProvisioningProfile? {
+        let url = bundle.bundleURL.appendingPathComponent("embedded.mobileprovision")
+        guard let data = try? Data(contentsOf: url), data.count > 32,
+              let profile = ALTProvisioningProfile(data: data),
+              profile.bundleIdentifier == bundle.bundleIdentifier else { return nil }
+        return profile
+    }
+
     static func importFromAppData() throws {
         let url = try SetupAppData.file(named: "AltStoreSigning.plist")
         let configuration = try PropertyListDecoder().decode(DeveloperSigning.self, from: Data(contentsOf: url))
@@ -27,7 +37,7 @@ struct DeveloperSigning: Codable {
         archive: URL, appPath: String, in directory: URL, renewProfiles: Bool
     ) async throws -> (archive: URL, expires: Date) {
         let certificate = try signingCertificate()
-        var profileLookup = renewProfiles ? [:] : try authorizedProfiles(profiles, for: certificate)
+        let importedProfiles = renewProfiles ? nil : try authorizedProfiles(profiles, for: certificate)
         let fileManager = FileManager.default
         let extracted = directory.appendingPathComponent("Unpacked", isDirectory: true)
         let inputApp = extracted.appendingPathComponent(appPath, isDirectory: true)
@@ -43,6 +53,36 @@ struct DeveloperSigning: Codable {
         }
         try fileManager.moveItem(at: inputApp, to: appURL)
 
+        let expiration = try await signApp(at: appURL, certificate: certificate, importedProfiles: importedProfiles)
+        return (try Self.package(payload, in: directory), expiration)
+    }
+
+    func refreshAltStore(in bundle: Bundle, pairing: PairingConfiguration) async throws {
+        guard let installedProfile = Self.installedProfile(in: bundle) else {
+            throw DeveloperSigningError.missingAltStoreProfile
+        }
+        let certificate = try signingCertificate()
+        let fileManager = FileManager.default
+        let directory = fileManager.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let payload = directory.appendingPathComponent("Payload", isDirectory: true)
+        try fileManager.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? fileManager.removeItem(at: directory) }
+        try fileManager.createDirectory(at: payload, withIntermediateDirectories: false)
+        let app = payload.appendingPathComponent(bundle.bundleURL.lastPathComponent, isDirectory: true)
+        try fileManager.copyItem(at: bundle.bundleURL, to: app)
+
+        _ = try await signApp(at: app, certificate: certificate, replacing: installedProfile)
+        let archive = try Self.package(payload, in: directory)
+        try IPAPackage.verifySignedTVPackage(at: archive, bundleIdentifier: installedProfile.bundleIdentifier, sha256: nil)
+        try Task.checkCancellation()
+        let installer = DeviceInstaller(pairingRecord: pairing.record, pairingPort: pairing.port)
+        try await installer.installSignedIPA(at: archive)
+    }
+
+    private func signApp(
+        at appURL: URL, certificate: ALTCertificate, importedProfiles: [String: ALTProvisioningProfile]? = nil,
+        replacing installedProfile: ALTProvisioningProfile? = nil
+    ) async throws -> Date {
         guard let app = ALTApplication(fileURL: appURL) else { throw CatalogInstallError.invalidIPA }
         let applications = [app] + Array(app.appExtensions)
         for application in applications {
@@ -56,7 +96,10 @@ struct DeveloperSigning: Codable {
         }
         let bundleIDs = applications.map(\.bundleIdentifier)
         guard Set(bundleIDs).count == bundleIDs.count else { throw CatalogInstallError.invalidIPA }
-        if renewProfiles {
+        let profileLookup: [String: ALTProvisioningProfile]
+        if let importedProfiles {
+            profileLookup = importedProfiles
+        } else {
             guard let provisioningKey else { throw AppleProvisioningError.invalidKey }
             guard let der = Self.certificateDER(from: certificate.data) else {
                 throw DeveloperSigningError.invalidCertificate
@@ -74,6 +117,16 @@ struct DeveloperSigning: Codable {
         guard let mainProfile = appProfiles.first, let expiration = appProfiles.map(\.expirationDate).min() else {
             throw CatalogInstallError.invalidIPA
         }
+        if let installedProfile {
+            guard let currentIdentifier = installedProfile.entitlements[.applicationIdentifier] as? String,
+                  mainProfile.entitlements[.applicationIdentifier] as? String == currentIdentifier,
+                  mainProfile.teamIdentifier == installedProfile.teamIdentifier else {
+                throw DeveloperSigningError.altStoreTeamMismatch
+            }
+            guard expiration > installedProfile.expirationDate else {
+                throw DeveloperSigningError.altStoreProfileNotExtended
+            }
+        }
         let team = ALTTeam(name: mainProfile.teamName, identifier: mainProfile.teamIdentifier, type: .unknown, account: ALTAccount())
         let signer = ALTSigner(team: team, certificate: certificate)
         try Task.checkCancellation()
@@ -89,10 +142,19 @@ struct DeveloperSigning: Codable {
             }
         }
         try Task.checkCancellation()
+        if installedProfile != nil {
+            let embeddedProfile = appURL.appendingPathComponent("embedded.mobileprovision")
+            guard try Data(contentsOf: embeddedProfile) == mainProfile.data else {
+                throw DeveloperSigningError.signingFailed
+            }
+        }
+        return expiration
+    }
 
+    private static func package(_ payload: URL, in directory: URL) throws -> URL {
         let signed = directory.appendingPathComponent("Signed.ipa")
-        try fileManager.zipItem(at: payload, to: signed)
-        return (signed, expiration)
+        try FileManager.default.zipItem(at: payload, to: signed)
+        return signed
     }
 
     private func signingCertificate() throws -> ALTCertificate {
@@ -146,6 +208,9 @@ enum DeveloperSigningError: LocalizedError {
     case unsupportedEntitlements
     case missingIdentity
     case signingFailed
+    case missingAltStoreProfile
+    case altStoreTeamMismatch
+    case altStoreProfileNotExtended
 
     var errorDescription: String? {
         switch self {
@@ -162,6 +227,12 @@ enum DeveloperSigningError: LocalizedError {
             return NSLocalizedString("Import a development signing identity in Setup first.", comment: "Missing signing identity")
         case .signingFailed:
             return NSLocalizedString("AltStore could not sign this app.", comment: "Signing process failed")
+        case .missingAltStoreProfile:
+            return NSLocalizedString("The installed AltStore is missing a matching development profile.", comment: "AltStore self refresh")
+        case .altStoreTeamMismatch:
+            return NSLocalizedString("Use the same Apple Developer team that signed this copy of AltStore.", comment: "AltStore self refresh")
+        case .altStoreProfileNotExtended:
+            return NSLocalizedString("Apple did not issue a profile with a later expiration date for AltStore.", comment: "AltStore self refresh")
         }
     }
 }

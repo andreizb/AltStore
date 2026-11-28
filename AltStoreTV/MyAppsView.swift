@@ -1,10 +1,16 @@
 import SwiftUI
 
 struct MyAppsView: View {
+    private enum RefreshRequest: Equatable {
+        case apps([String])
+        case altStore
+    }
+
     @EnvironmentObject private var library: AppLibrary
-    @State private var refreshRequest: [String]?
+    @State private var refreshRequest: RefreshRequest?
     @State private var refreshErrors: [String: String] = [:]
     @State private var status: String?
+    @State private var altStoreExpiration: Date?
 
     private var refreshable: [String] {
         library.apps.filter(\.canRefresh).map(\.id)
@@ -12,8 +18,27 @@ struct MyAppsView: View {
 
     var body: some View {
         List {
+            if let altStoreExpiration {
+                Button {
+                    refreshRequest = .altStore
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text("AltStore")
+                            expirationLabel(altStoreExpiration)
+                        }
+                        Spacer()
+                        if refreshRequest == .altStore {
+                            ProgressView()
+                        } else {
+                            Text("Refresh")
+                        }
+                    }
+                }
+                .disabled(library.isBusy || refreshRequest != nil)
+            }
             if !refreshable.isEmpty {
-                Button("Refresh All") { refreshRequest = refreshable }
+                Button("Refresh All Apps") { refreshRequest = .apps(refreshable) }
                     .disabled(library.isBusy || refreshRequest != nil)
             }
             if let status {
@@ -26,7 +51,7 @@ struct MyAppsView: View {
             ForEach(library.apps) { app in
                 if app.canRefresh {
                     Button {
-                        refreshRequest = [app.id]
+                        refreshRequest = .apps([app.id])
                     } label: {
                         HStack {
                             appDetails(app)
@@ -45,17 +70,25 @@ struct MyAppsView: View {
             }
         }
         .navigationTitle("My Apps")
+        .onAppear { altStoreExpiration = DeveloperSigning.altStoreExpiration }
         .task(id: refreshRequest) {
-            guard let selection = refreshRequest else { return }
+            guard let request = refreshRequest else { return }
             defer { refreshRequest = nil }
             status = nil
-            refreshErrors = refreshErrors.filter { !selection.contains($0.key) }
             do {
-                let result = try await library.refresh(selection)
-                try Task.checkCancellation()
-                refreshErrors.merge(result.failures) { _, new in new }
-                let refreshed = result.total - result.failures.count
-                status = String(localized: "Refreshed \(refreshed) of \(result.total) apps.")
+                switch request {
+                case .apps(let selection):
+                    refreshErrors = refreshErrors.filter { !selection.contains($0.key) }
+                    let result = try await library.refresh(selection)
+                    try Task.checkCancellation()
+                    refreshErrors.merge(result.failures) { _, new in new }
+                    let refreshed = result.total - result.failures.count
+                    status = String(localized: "Refreshed \(refreshed) of \(result.total) apps.")
+                case .altStore:
+                    try await library.refreshAltStore()
+                    try Task.checkCancellation()
+                    status = String(localized: "Reopen AltStore to check the new expiration date.")
+                }
             } catch {
                 guard !Task.isCancelled else { return }
                 status = error.localizedDescription
@@ -69,14 +102,18 @@ struct MyAppsView: View {
             Text(app.version.version).font(.caption)
                 .foregroundStyle(.secondary)
             if let date = app.expiration {
-                Text("Provisioning expires \(date.formatted(date: .abbreviated, time: .omitted)).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                expirationLabel(date)
             }
             if let problem = refreshErrors[app.id] {
                 Text(problem).font(.caption)
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func expirationLabel(_ date: Date) -> some View {
+        Text("Provisioning expires \(date.formatted(date: .abbreviated, time: .omitted)).")
+            .font(.caption)
+            .foregroundStyle(.secondary)
     }
 }
