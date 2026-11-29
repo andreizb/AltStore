@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F42A17C10000000000000038 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000037 /* Assets.xcassets */; };
 		F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000003 /* AltStoreTVApp.swift */; };
 		F42A17C10000000000000002 /* SourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000004 /* SourceCatalog.swift */; };
 		F42A17C1000000000000000D /* DeviceInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000000E /* DeviceInstaller.swift */; };
@@ -890,6 +891,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		F42A17C10000000000000037 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F42A17C10000000000000003 /* AltStoreTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltStoreTVApp.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000004 /* SourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCatalog.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000005 /* AltStoreTV.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AltStoreTV.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -1553,6 +1555,7 @@
 				F42A17C10000000000000034 /* StoreLink.swift */,
 				F42A17C10000000000000036 /* SourceViews.swift */,
 				F42A17C1000000000000002B /* Info.plist */,
+				F42A17C10000000000000037 /* Assets.xcassets */,
 				F42A17C1000000000000002C /* AltStoreTVSigning.xcframework */,
 			);
 			path = AltStoreTV;
@@ -2820,6 +2823,7 @@
 			buildConfigurationList = F42A17C10000000000000009 /* Build configuration list for PBXNativeTarget "AltStoreTV" */;
 			buildPhases = (
 				F42A17C1000000000000000A /* Sources */,
+				F42A17C10000000000000039 /* Resources */,
 				F42A17C10000000000000011 /* Frameworks */,
 				F42A17C10000000000000022 /* Embed Frameworks */,
 			);
@@ -3350,6 +3354,14 @@
 /* End PBXReferenceProxy section */
 
 /* Begin PBXResourcesBuildPhase section */
+		F42A17C10000000000000039 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F42A17C10000000000000038 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		BF45868B229872EA00BD7491 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
