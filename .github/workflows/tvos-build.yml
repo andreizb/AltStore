@@ -19,7 +19,9 @@ jobs:
       - name: Check Classic catalogs and links
         run: |
           check_dir="$(mktemp -d)"
-          swiftc -swift-version 5 -parse-as-library +            AltStoreTV/SourceCatalog.swift AltStoreTV/StoreLink.swift +            AltStoreTV/SmokeTest/CatalogChecks.swift -o "$check_dir/catalog-checks"
+          swiftc -swift-version 5 -parse-as-library \
+            AltStoreTV/SourceCatalog.swift AltStoreTV/StoreLink.swift \
+            AltStoreTV/SmokeTest/CatalogChecks.swift -o "$check_dir/catalog-checks"
           "$check_dir/catalog-checks"
       - name: Install Rust targets
         run: rustup target add --toolchain stable aarch64-apple-tvos aarch64-apple-tvos-sim
