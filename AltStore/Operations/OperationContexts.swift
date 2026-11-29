@@ -69,6 +69,7 @@ class OperationContext
 class AuthenticatedOperationContext: OperationContext
 {
     var session: ALTAppleAPISession?
+    var allowsCertificateRevocation = Bundle.main.object(forInfoDictionaryKey: "ALTOriginalAppID") == nil
     
     var team: ALTTeam?
     var certificate: ALTCertificate?
@@ -80,6 +81,7 @@ class AuthenticatedOperationContext: OperationContext
         self.init(server: context.server, error: context.error, operations: context.operations.allObjects)
         
         self.session = context.session
+        self.allowsCertificateRevocation = context.allowsCertificateRevocation
         self.team = context.team
         self.certificate = context.certificate
         self.authenticationOperation = context.authenticationOperation

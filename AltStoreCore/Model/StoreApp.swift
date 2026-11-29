@@ -14,14 +14,19 @@ import AltSign
 
 public extension StoreApp
 {
-    #if ALPHA
-    static let altstoreAppID = "com.rileytestut.AltStore.Alpha"
-    #elseif BETA
-    static let altstoreAppID = "com.rileytestut.AltStore.Beta"
-    #else
-    static let altstoreAppID = "com.rileytestut.AltStore"
-    #endif
-    
+    static let altstoreAppID: String = {
+        if let identifier = Bundle.main.object(forInfoDictionaryKey: "ALTOriginalAppID") as? String {
+            return identifier
+        }
+        #if ALPHA
+        return "com.rileytestut.AltStore.Alpha"
+        #elseif BETA
+        return "com.rileytestut.AltStore.Beta"
+        #else
+        return "com.rileytestut.AltStore"
+        #endif
+    }()
+
     static let dolphinAppID = "me.oatmealdome.dolphinios-njb"
 }
 

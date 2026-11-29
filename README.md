@@ -173,10 +173,10 @@ python3 AltStoreTV/SmokeTest/build-source.py \
 
 The iOS build of this fork uses Classic's existing Apple Account sign-in and signing certificate to request tvOS profiles for the paired Apple TV. The phone installs over the local network using the Apple TV developer connection. Only the signed app goes to the television.
 
-1. Install the fork's iOS IPA on your iPhone. In the fork, set up **Remote AltServer** for Classic sign-in without a desktop AltServer. Connect LocalDevVPN on the iPhone as part of that setup.
+1. Install the **AltStore TV Companion** IPA from the workflow on your iPhone. This build uses its own app identifier and storage. In the fork, set up **Remote AltServer** for Classic sign-in without a desktop AltServer. Connect LocalDevVPN on the iPhone as part of that setup.
 2. On Apple TV, open **Settings → Remotes and Devices → Remote App and Devices**. On iPhone, go to **AltStore → Settings → Apple TV**, select the television, and enter its pairing code.
 3. Choose a tvOS IPA you are authorized to install. To replace an existing installation, keep its installed bundle identifier and use the same Apple Developer team.
-4. Use **Refresh** or **Refresh All** in the iPhone's **Apple TV** page. The iPhone keeps a local copy, asks Apple for a profile with a later expiration date, and reinstalls the app. AltStore on the television can be closed or expired when the iPhone reinstalls it.
+4. If Classic asks for a signing certificate, export and import the password-protected certificate from the AltStore instance that signed your apps. Use **Refresh** or **Refresh All** in the iPhone's **Apple TV** page. The iPhone keeps a local copy, asks Apple for a profile with a later expiration date, and reinstalls the app. AltStore on the television can be closed or expired when the iPhone reinstalls it.
 
 This workflow still needs an end-to-end check on tvOS 27 with a Personal Team.
 

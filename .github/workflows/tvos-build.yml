@@ -76,6 +76,32 @@ jobs:
         run: |
           mkdir -p build/AltStoreiPhone/Payload
           cp -R build/AltStoreiPhone/Build/Products/Debug-iphoneos/AltStore.app build/AltStoreiPhone/Payload/
+          python3 - <<'PY'
+          import plistlib
+          import shutil
+          from pathlib import Path
+
+          app = Path("build/AltStoreiPhone/Payload/AltStore.app")
+          plist = app / "Info.plist"
+          with plist.open("rb") as file:
+              info = plistlib.load(file)
+          identifier = "com.rileytestut.AltStore.TVCompanion"
+          info["CFBundleIdentifier"] = identifier
+          info["CFBundleDisplayName"] = "AltStore TV Companion"
+          info["ALTOriginalAppID"] = identifier
+          info["CFBundleURLTypes"] = [{
+              "CFBundleTypeRole": "Editor",
+              "CFBundleURLName": "AltStore TV Companion",
+              "CFBundleURLSchemes": ["altstore-tv-companion"],
+          }]
+          info["BGTaskSchedulerPermittedIdentifiers"] = [identifier + ".Refresh", identifier + ".*"]
+          info.pop("ALTAppGroups", None)
+          plugins = app / "PlugIns"
+          if plugins.is_dir():
+              shutil.rmtree(plugins)
+          with plist.open("wb") as file:
+              plistlib.dump(info, file)
+          PY
           ditto -c -k --keepParent build/AltStoreiPhone/Payload build/AltStoreiPhone/AltStore-AppleTV.ipa
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

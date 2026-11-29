@@ -23,7 +23,9 @@ enum AppleTVInstall {
         @MainActor
         static func authenticate(presenter: UIViewController) async throws -> Self {
             try await withCheckedThrowingContinuation { continuation in
-                AppManager.shared.authenticate(presentingViewController: presenter) { result in
+                let context = AuthenticatedOperationContext()
+                context.allowsCertificateRevocation = false
+                AppManager.shared.authenticate(presentingViewController: presenter, context: context) { result in
                     continuation.resume(with: result.map { Self(team: $0.0, certificate: $0.1, session: $0.2) })
                 }
             }

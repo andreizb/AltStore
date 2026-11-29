@@ -33,6 +33,7 @@ extension ImportCertificateViewController
 class ImportCertificateViewController: UIViewController
 {
     var validCertificates: [ALTCertificate]?
+    var allowsRevocation = true
     var completionHandler: ((Result<ALTCertificate, Error>) -> Void)?
     
     private var _importCertificateContinuation: CheckedContinuation<URL, Error>?
@@ -53,6 +54,12 @@ class ImportCertificateViewController: UIViewController
         self.placeholderView.detailTextLabel.textColor = UIColor.white.withAlphaComponent(0.6)
         self.placeholderView.detailTextLabel.text = NSLocalizedString("AltStore is unable to use an existing signing certificate, so it must create a new one. This will cause any apps installed with AltStore on other devices to stop working.\n\nTo prevent this, please export the signing certificate from AltStore's settings on another device and import it below.", comment: "")
         
+        if !self.allowsRevocation
+        {
+            self.placeholderView.detailTextLabel.text = NSLocalizedString("Export your signing certificate from your existing AltStore, then import it here to keep using the same certificate.", comment: "")
+            self.cancelButton.setTitle(NSLocalizedString("Cancel", comment: ""), for: .normal)
+        }
+
         self.importButton.preferredFont = UIFont.systemFont(ofSize: 19, weight: .semibold)
         self.cancelButton.titleLabel?.font = UIFont.systemFont(ofSize: 20, weight: .semibold)
     }
@@ -123,6 +130,12 @@ private extension ImportCertificateViewController
     
     @IBAction func cancel(_ sender: UIButton)
     {
+        guard self.allowsRevocation else
+        {
+            self.completionHandler?(.failure(CancellationError()))
+            return
+        }
+
         Task<Void, Never> {
             do
             {

@@ -564,6 +564,7 @@ private extension AuthenticationOperation
                         let certificate = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<ALTCertificate, Error>) in
                             let importCertificateViewController = self.storyboard.instantiateViewController(withIdentifier: "importCertificateViewController") as! ImportCertificateViewController
                             importCertificateViewController.validCertificates = certificates
+                            importCertificateViewController.allowsRevocation = self.context.allowsCertificateRevocation
                             importCertificateViewController.completionHandler = { result in
                                 continuation.resume(with: result)
                             }
@@ -578,6 +579,7 @@ private extension AuthenticationOperation
                     }
                     catch is CancellationError
                     {
+                        guard self.context.allowsCertificateRevocation else { throw OperationError.cancelled }
                         // Cancel == revoke existing certificate
                         try await ALTAppleAPI.shared.revoke(certificate, for: team, session: session)
                         requestCertificate()
