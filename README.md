@@ -147,15 +147,13 @@ Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevV
 
 ### Install or recover AltStore TV from a Mac
 
-Open Xcode once and confirm that the intended Apple Account and its Apple Development signing identity are already available. Pair the Apple TV in Xcode Device Hub and keep it reachable from the Mac. Replace `TEAM_ID` with the Team ID that signed the existing AltStore TV app.
+Open Xcode once to check that the intended Apple Account and a valid Apple Development signing identity are available. Pair the Apple TV in Xcode Device Hub and keep it reachable from the Mac. Copy and run this command in Terminal.
 
 ```sh
-/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/andreizb/AltStore/d72daff3d92ee45bdb986f882f3655cd5e510756/AltStoreTV/install-once.py \
-  | /usr/bin/python3 - --team TEAM_ID
+/bin/bash -o pipefail -c '/usr/bin/curl --fail --silent --show-error --location --proto "=https" --proto-redir "=https" https://raw.githubusercontent.com/andreizb/AltStore/37af8eabd21817b2a816b356d6f898f71719ea69/AltStoreTV/install-once.py | /usr/bin/python3 -'
 ```
 
-The command uses the only paired Apple TV it finds. Add `--device APPLE_TV_UDID` if there is more than one. Add `--bundle-id INSTALLED_BUNDLE_ID` if there are multiple AltStore installs or the existing app uses a custom display name. It installs over the existing app with matching identifiers and stops on a signing team conflict. There is no uninstall step.
+The command uses the paired Apple TV and the installed app's signing team when Xcode can identify them. It prompts in Terminal when there is more than one choice or when the installed app's team needs confirmation. The optional `--team`, `--device`, and `--bundle-id` flags let you specify a target in advanced setups. A signing conflict stops the install and preserves the existing copy and its data.
 
 The script downloads a pinned source revision and places its checkout, Rust toolchain, build products, and command results in a private temporary directory. It verifies the signed app and reports the provisioning profile's real expiration date after installation. It removes that directory on completion, failure, or interruption. Xcode manages its own account, Keychain, and provisioning cache as usual. The script does not clear or reset them.
 
