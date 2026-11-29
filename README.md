@@ -145,6 +145,23 @@ With the helper computer off, reopen AltStore from the Home Screen after it refr
 
 Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevVPN provides the connection for installation. If AltStore's own profile has expired, reinstall AltStore with a valid development profile before refreshing the other apps.
 
+### Recover AltStore on a Mac with Xcode
+
+Use the same Xcode account, team, and bundle identifier as the original Apple TV install. This also supports Personal Team signing via Xcode. Pair the Apple TV with Xcode and prepare the checkout's tvOS libraries as described above. Run this from the checkout on an awake Mac that can reach the Apple TV.
+
+```sh
+python3 AltStoreTV/refresh-with-xcode.py \
+  --device "<Apple TV hardware UDID>" \
+  --team "<original Team ID>" \
+  --bundle-id "<installed AltStore bundle identifier>"
+```
+
+Xcode signs the current checkout and installs it over the existing copy. The old app can be expired. The helper never removes the app from the TV. Use the same team and identifier to preserve the install and its data.
+
+Add `--watch` to keep the helper running in Terminal. After the first successful install, it attempts renewal when the last installed profile has 48 hours left, or sooner if it has already expired. It retries every 15 minutes when the TV is unavailable or Xcode returns a profile with the same expiration. Press Ctrl-C to stop and remove the helper's temporary build directory. The helper uses the existing Xcode installation and does not install a launch agent or service.
+
+The Mac must be awake for automatic recovery. Reconnecting LocalDevVPN or opening an expired AltStore icon cannot start the helper. A Raspberry Pi cannot replace Xcode for Personal Team signing.
+
 ### Renew the development certificate
 
 Open **Settings → Developer Signing → Check Certificate Expiration** to look up the active certificate using the team key. Before it expires, choose **Renew Signing Certificate** to request a new Apple Development certificate. The team key needs permission to create certificates and Apple needs an available certificate slot. AltStore generates the private key on Apple TV and saves it in the device's Keychain.
