@@ -23,7 +23,7 @@ struct IPAPackage {
 
     static func remapBundleIdentifiers(at app: URL, from original: String, to installed: String) throws {
         guard isBundleIdentifier(original), isBundleIdentifier(installed) else {
-            throw DeveloperSigningError.invalidBundleIdentifierMapping
+            throw CatalogInstallError.invalidBundleIdentifierMapping
         }
         let fileManager = FileManager.default
         let plugins = app.appendingPathComponent("PlugIns", isDirectory: true)
@@ -50,7 +50,7 @@ struct IPAPackage {
                 throw CatalogInstallError.invalidIPA
             }
             guard bundle == app ? identifier == original : identifier.hasPrefix(original + ".") else {
-                throw DeveloperSigningError.invalidBundleIdentifierMapping
+                throw CatalogInstallError.invalidBundleIdentifierMapping
             }
             let newIdentifier = installed + identifier.dropFirst(original.count)
             info["CFBundleIdentifier"] = newIdentifier

@@ -2,7 +2,7 @@ name: tvOS build
 
 on:
   push:
-    branches: [tvos-port]
+    branches: [tvos-port, tvos-iphone-install]
   workflow_dispatch:
 
 permissions:
@@ -47,3 +47,28 @@ jobs:
         run: |
           python3 AltStoreTV/SmokeTest/build-source.py \
             --output build/tvos-smoke-test --base-url https://example.com/tvos-test/ --include-update
+
+  iphone:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Install iOS dependencies
+        run: pod install --deployment
+      - name: Build Classic with Apple TV support
+        run: |
+          xcodebuild -workspace AltStore.xcworkspace -scheme AltStore \
+            -destination 'generic/platform=iOS' -derivedDataPath build/AltStoreiPhone \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Package unsigned iPhone build
+        run: |
+          mkdir -p build/AltStoreiPhone/Payload
+          cp -R build/AltStoreiPhone/Build/Products/Debug-iphoneos/AltStore.app build/AltStoreiPhone/Payload/
+          ditto -c -k --keepParent build/AltStoreiPhone/Payload build/AltStoreiPhone/AltStore-AppleTV.ipa
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AltStore-AppleTV-iPhone
+          path: build/AltStoreiPhone/AltStore-AppleTV.ipa
+          if-no-files-found: error

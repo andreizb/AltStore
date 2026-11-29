@@ -9,6 +9,7 @@ import Glibc
 
 /// Transfers an already signed app to this Apple TV using its existing pairing record.
 struct DeviceInstaller: Sendable {
+    #if os(tvOS)
     private static let host = "10.7.0.1" // Default LocalDevVPN peer address.
     private static let queue = DispatchQueue(label: "io.altstore.tvos.install")
 
@@ -24,7 +25,7 @@ struct DeviceInstaller: Sendable {
     func removeApp(bundleIdentifier: String) async throws {
         try await withPairingPort { port in
             try withDevice(port: port) { adapter, handshake in
-                try withInstallationProxy(adapter, handshake) { client in
+                try Self.withInstallationProxy(adapter, handshake) { client in
                     try Self.check(installation_proxy_uninstall(client, bundleIdentifier, nil))
                 }
             }
@@ -35,7 +36,7 @@ struct DeviceInstaller: Sendable {
         guard !identifiers.isEmpty else { return [] }
         return try await withPairingPort { port in
             try withDevice(port: port) { adapter, handshake in
-                try withInstallationProxy(adapter, handshake) { client in
+                try Self.withInstallationProxy(adapter, handshake) { client in
                     let options = plist_new_dict()
                     defer { plist_free(options) }
                     let attributes = plist_new_array()
@@ -106,17 +107,8 @@ struct DeviceInstaller: Sendable {
     }
 
     private func install(_ fileURL: URL, port: UInt16) throws {
-        guard fileURL.isFileURL, fileURL.pathExtension.lowercased() == "ipa" else {
-            throw DeviceInstallError.invalidPackage
-        }
-        let input = try FileHandle(forReadingFrom: fileURL)
-        defer { try? input.close() }
-        guard let firstChunk = try input.read(upToCount: 256 * 1024), !firstChunk.isEmpty else {
-            throw DeviceInstallError.invalidPackage
-        }
-
         try withDevice(port: port) { adapter, handshake in
-            try install(from: input, firstChunk: firstChunk, adapter: adapter, handshake: handshake)
+            try Self.installSignedIPA(at: fileURL, adapter: adapter, handshake: handshake)
         }
     }
 
@@ -164,7 +156,22 @@ struct DeviceInstaller: Sendable {
         return try operation(adapter, handshake)
     }
 
-    private func install(from input: FileHandle, firstChunk: Data, adapter: OpaquePointer, handshake: OpaquePointer) throws {
+    #endif
+
+    static func installSignedIPA(at fileURL: URL, adapter: OpaquePointer, handshake: OpaquePointer) throws {
+        guard fileURL.isFileURL, fileURL.pathExtension.lowercased() == "ipa" else {
+            throw DeviceInstallError.invalidPackage
+        }
+        let input = try FileHandle(forReadingFrom: fileURL)
+        defer { try? input.close() }
+        guard let firstChunk = try input.read(upToCount: 256 * 1024), !firstChunk.isEmpty else {
+            throw DeviceInstallError.invalidPackage
+        }
+
+        try install(from: input, firstChunk: firstChunk, adapter: adapter, handshake: handshake)
+    }
+
+    private static func install(from input: FileHandle, firstChunk: Data, adapter: OpaquePointer, handshake: OpaquePointer) throws {
         var transferClient: OpaquePointer?
         defer { if let transferClient { afc_client_free(transferClient) } }
         try Self.check(afc_client_connect_rsd(adapter, handshake, &transferClient))
@@ -191,12 +198,12 @@ struct DeviceInstaller: Sendable {
         stagedFile = nil // The close function consumes the handle, including on failure.
         try Self.check(afc_file_close(file))
 
-        try withInstallationProxy(adapter, handshake) { client in
+        try Self.withInstallationProxy(adapter, handshake) { client in
             try Self.check(installation_proxy_install(client, stagingPath, nil))
         }
     }
 
-    private func withInstallationProxy<Value>(
+    private static func withInstallationProxy<Value>(
         _ adapter: OpaquePointer, _ handshake: OpaquePointer, _ operation: (OpaquePointer) throws -> Value
     ) throws -> Value {
         var client: OpaquePointer?
