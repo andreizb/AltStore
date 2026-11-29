@@ -43,6 +43,16 @@ jobs:
             test -f "$frameworks/OpenSSL.framework/OpenSSL"
             test -f "$frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
           done
+      - name: Package unsigned Apple TV build
+        run: |
+          mkdir -p build/AltStoreTV/Payload
+          cp -R build/AltStoreTV/Build/Products/Debug-appletvos/AltStoreTV.app build/AltStoreTV/Payload/
+          ditto -c -k --keepParent build/AltStoreTV/Payload build/AltStoreTV/AltStoreTV.ipa
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: AltStore-AppleTV-tvOS
+          path: build/AltStoreTV/AltStoreTV.ipa
+          if-no-files-found: error
       - name: Build the on-device install, update and refresh fixtures
         run: |
           python3 AltStoreTV/SmokeTest/build-source.py \
@@ -55,8 +65,8 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Install iOS dependencies
-        run: pod install --deployment
+      - name: Check the vendored iOS dependencies
+        run: cmp Podfile.lock Pods/Manifest.lock
       - name: Build Classic with Apple TV support
         run: |
           xcodebuild -workspace AltStore.xcworkspace -scheme AltStore \

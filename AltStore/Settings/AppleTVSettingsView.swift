@@ -13,7 +13,7 @@ struct AppleTVSettingsView: View {
     @State private var confirmForget = false
 
     static func makeViewController() -> UIViewController {
-        let model = AppleTVSettingsModel()
+        let model = AppleTVSettingsModel.shared
         let controller = UIHostingController(rootView: AppleTVSettingsView(model: model))
         model.presenter = controller
         return controller
@@ -100,7 +100,10 @@ struct AppleTVSettingsView: View {
             model.load()
             discovery.start()
         }
-        .onDisappear { discovery.stop() }
+        .onDisappear {
+            discovery.stop()
+            if model.requestingPIN { model.submitPIN(nil) }
+        }
         .fileImporter(isPresented: $showingPicker, allowedContentTypes: [.init(filenameExtension: "ipa") ?? .data]) { result in
             do {
                 let url = try result.get()
@@ -151,6 +154,8 @@ struct AppleTVSettingsView: View {
 
 @MainActor
 private final class AppleTVSettingsModel: ObservableObject {
+    static let shared = AppleTVSettingsModel()
+
     weak var presenter: UIViewController?
     @Published private(set) var tv: AppleTVConnection?
     @Published private(set) var apps: [AppleTVInstalledApp] = []
