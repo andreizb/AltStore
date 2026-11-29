@@ -72,7 +72,8 @@ jobs:
           set -o pipefail
           if ! xcodebuild -workspace AltStore.xcworkspace -scheme AltStore \
             -destination 'generic/platform=iOS' -derivedDataPath build/AltStoreiPhone \
-            CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/altstore-iphone-build.log"; then
+            CODE_SIGNING_ALLOWED=NO OTHER_CFLAGS='$(inherited) -Wno-implicit-int-conversion-on-negation' \
+            build 2>&1 | tee "$RUNNER_TEMP/altstore-iphone-build.log"; then
             python3 - <<'PY'
           import os
           import re
