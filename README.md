@@ -145,6 +145,22 @@ With the helper computer off, reopen AltStore from the Home Screen after it refr
 
 Connect LocalDevVPN and use **Refresh** while AltStore can still open. LocalDevVPN provides the connection for installation. If AltStore's own profile has expired, reinstall AltStore with a valid development profile before refreshing the other apps.
 
+### Install or recover AltStore TV from a Mac
+
+Open Xcode once and confirm that the intended Apple Account and its Apple Development signing identity are already available. Pair the Apple TV in Xcode Device Hub and keep it reachable from the Mac. Replace `TEAM_ID` with the Team ID that signed the existing AltStore TV app.
+
+```sh
+/usr/bin/curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+  https://raw.githubusercontent.com/andreizb/AltStore/d72daff3d92ee45bdb986f882f3655cd5e510756/AltStoreTV/install-once.py \
+  | /usr/bin/python3 - --team TEAM_ID
+```
+
+The command uses the only paired Apple TV it finds. Add `--device APPLE_TV_UDID` if there is more than one. Add `--bundle-id INSTALLED_BUNDLE_ID` if there are multiple AltStore installs or the existing app uses a custom display name. It installs over the existing app with matching identifiers and stops on a signing team conflict. There is no uninstall step.
+
+The script downloads a pinned source revision and places its checkout, Rust toolchain, build products, and command results in a private temporary directory. It verifies the signed app and reports the provisioning profile's real expiration date after installation. It removes that directory on completion, failure, or interruption. Xcode manages its own account, Keychain, and provisioning cache as usual. The script does not clear or reset them.
+
+This command is a manual install or recovery, including after a Personal Team profile has expired. It uses the Mac only while the command is running. It does not provide automatic profile renewal in the Apple TV app.
+
 ### Renew the development certificate
 
 Open **Settings → Developer Signing → Check Certificate Expiration** to look up the active certificate using the team key. Before it expires, choose **Renew Signing Certificate** to request a new Apple Development certificate. The team key needs permission to create certificates and Apple needs an available certificate slot. AltStore generates the private key on Apple TV and saves it in the device's Keychain.
