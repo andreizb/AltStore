@@ -69,6 +69,7 @@ jobs:
         run: cmp Podfile.lock Pods/Manifest.lock
       - name: Build Classic with Apple TV support
         run: |
+          set -o pipefail
           if ! xcodebuild -workspace AltStore.xcworkspace -scheme AltStore \
             -destination 'generic/platform=iOS' -derivedDataPath build/AltStoreiPhone \
             CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/altstore-iphone-build.log"; then
