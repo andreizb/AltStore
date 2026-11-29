@@ -2,7 +2,7 @@ name: tvOS build
 
 on:
   push:
-    branches: [tvos-port, tvos-iphone-install]
+    branches: [tvos-port]
   workflow_dispatch:
 
 permissions:
@@ -43,83 +43,7 @@ jobs:
             test -f "$frameworks/OpenSSL.framework/OpenSSL"
             test -f "$frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
           done
-      - name: Package unsigned Apple TV build
-        run: |
-          mkdir -p build/AltStoreTV/Payload
-          cp -R build/AltStoreTV/Build/Products/Debug-appletvos/AltStoreTV.app build/AltStoreTV/Payload/
-          ditto -c -k --keepParent build/AltStoreTV/Payload build/AltStoreTV/AltStoreTV.ipa
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: AltStore-AppleTV-tvOS
-          path: build/AltStoreTV/AltStoreTV.ipa
-          if-no-files-found: error
       - name: Build the on-device install, update and refresh fixtures
         run: |
           python3 AltStoreTV/SmokeTest/build-source.py \
             --output build/tvos-smoke-test --base-url https://example.com/tvos-test/ --include-update
-
-  iphone:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          submodules: recursive
-          persist-credentials: false
-      - name: Check the vendored iOS dependencies
-        run: cmp Podfile.lock Pods/Manifest.lock
-      - name: Build Classic with Apple TV support
-        run: |
-          set -o pipefail
-          if ! xcodebuild -workspace AltStore.xcworkspace -scheme AltStore \
-            -destination 'generic/platform=iOS' -derivedDataPath build/AltStoreiPhone \
-            CODE_SIGNING_ALLOWED=NO OTHER_CFLAGS='$(inherited) -Wno-implicit-int-conversion-on-negation' \
-            build 2>&1 | tee "$RUNNER_TEMP/altstore-iphone-build.log"; then
-            python3 - <<'PY'
-          import os
-          import re
-          from pathlib import Path
-
-          log = Path(os.environ["RUNNER_TEMP"]) / "altstore-iphone-build.log"
-          errors = dict.fromkeys(line.strip() for line in log.read_text(errors="replace").splitlines()
-                                 if re.search(r"(?:^|\s)error:", line, re.IGNORECASE))
-          for error in list(errors)[:20]:
-              print("::error title=iOS build::" + error.replace("%", "%25"))
-          PY
-            exit 1
-          fi
-      - name: Package unsigned iPhone build
-        run: |
-          mkdir -p build/AltStoreiPhone/Payload
-          cp -R build/AltStoreiPhone/Build/Products/Debug-iphoneos/AltStore.app build/AltStoreiPhone/Payload/
-          python3 - <<'PY'
-          import plistlib
-          import shutil
-          from pathlib import Path
-
-          app = Path("build/AltStoreiPhone/Payload/AltStore.app")
-          plist = app / "Info.plist"
-          with plist.open("rb") as file:
-              info = plistlib.load(file)
-          identifier = "com.rileytestut.AltStore.TVCompanion"
-          info["CFBundleIdentifier"] = identifier
-          info["CFBundleDisplayName"] = "AltStore TV Companion"
-          info["ALTOriginalAppID"] = identifier
-          info["CFBundleURLTypes"] = [{
-              "CFBundleTypeRole": "Editor",
-              "CFBundleURLName": "AltStore TV Companion",
-              "CFBundleURLSchemes": ["altstore-tv-companion"],
-          }]
-          info["BGTaskSchedulerPermittedIdentifiers"] = [identifier + ".Refresh", identifier + ".*"]
-          info.pop("ALTAppGroups", None)
-          plugins = app / "PlugIns"
-          if plugins.is_dir():
-              shutil.rmtree(plugins)
-          with plist.open("wb") as file:
-              plistlib.dump(info, file)
-          PY
-          ditto -c -k --keepParent build/AltStoreiPhone/Payload build/AltStoreiPhone/AltStore-AppleTV.ipa
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: AltStore-AppleTV-iPhone
-          path: build/AltStoreiPhone/AltStore-AppleTV.ipa
-          if-no-files-found: error

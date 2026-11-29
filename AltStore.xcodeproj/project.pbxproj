@@ -7,14 +7,6 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		F42A17C20000000000000002 /* AppleTVConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C20000000000000001 /* AppleTVConnection.swift */; };
-		F42A17C20000000000000004 /* AppleTVInstall.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C20000000000000003 /* AppleTVInstall.swift */; };
-		F42A17C20000000000000006 /* AppleTVSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C20000000000000005 /* AppleTVSettingsView.swift */; };
-		F42A17C20000000000000008 /* CatalogInstallError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C20000000000000007 /* CatalogInstallError.swift */; };
-		F42A17C20000000000000009 /* DeviceInstaller.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C1000000000000000E /* DeviceInstaller.swift */; };
-		F42A17C2000000000000000A /* IPAPackage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000017 /* IPAPackage.swift */; };
-		F42A17C2000000000000000B /* ZIPFoundation in Frameworks */ = {isa = PBXBuildFile; productRef = F42A17C1000000000000001B /* ZIPFoundation */; };
-		F42A17C2000000000000000C /* CatalogInstallError.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C20000000000000007 /* CatalogInstallError.swift */; };
 		F42A17C10000000000000038 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000037 /* Assets.xcassets */; };
 		F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000003 /* AltStoreTVApp.swift */; };
 		F42A17C10000000000000002 /* SourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000004 /* SourceCatalog.swift */; };
@@ -899,10 +891,6 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
-		F42A17C20000000000000007 /* CatalogInstallError.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogInstallError.swift; sourceTree = "<group>"; };
-		F42A17C20000000000000005 /* AppleTVSettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTVSettingsView.swift; sourceTree = "<group>"; };
-		F42A17C20000000000000003 /* AppleTVInstall.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTVInstall.swift; sourceTree = "<group>"; };
-		F42A17C20000000000000001 /* AppleTVConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleTVConnection.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000037 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F42A17C10000000000000003 /* AltStoreTVApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AltStoreTVApp.swift; sourceTree = "<group>"; };
 		F42A17C10000000000000004 /* SourceCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SourceCatalog.swift; sourceTree = "<group>"; };
@@ -1510,7 +1498,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				825E55C6302D5A2700392655 /* IDevice in Frameworks */,
-				F42A17C2000000000000000B /* ZIPFoundation in Frameworks */,
 				D5F7BA442C7FBB9700DC4CC9 /* libz.tbd in Frameworks */,
 				CA00000175E1B0E000000001 /* libimobiledevice.a in Frameworks */,
 				D533E8B72727841800A9B5DD /* libAppleArchive.tbd in Frameworks */,
@@ -1558,7 +1545,6 @@
 				F42A17C10000000000000015 /* PairingKeychain.swift */,
 				F42A17C10000000000000017 /* IPAPackage.swift */,
 				F42A17C10000000000000019 /* CatalogInstaller.swift */,
-				F42A17C20000000000000007 /* CatalogInstallError.swift */,
 				F42A17C1000000000000001E /* DeveloperSigning.swift */,
 				F42A17C10000000000000024 /* AppleProvisioning.swift */,
 				F42A17C10000000000000026 /* AppLibrary.swift */,
@@ -2305,8 +2291,6 @@
 				D5399FAD2BE56B030038DDEF /* JoinPatreonViewController.swift */,
 				D5399FAF2BE56B120038DDEF /* JoinPatreonViewController.xib */,
 				825E55C7302D621900392655 /* OnDeviceClient.swift */,
-				F42A17C20000000000000003 /* AppleTVInstall.swift */,
-				F42A17C20000000000000001 /* AppleTVConnection.swift */,
 			);
 			path = "Managing Apps";
 			sourceTree = "<group>";
@@ -2398,7 +2382,6 @@
 			children = (
 				BFE60737231ADF49002B0E8E /* Settings.storyboard */,
 				BFE60739231ADF82002B0E8E /* SettingsViewController.swift */,
-				F42A17C20000000000000005 /* AppleTVSettingsView.swift */,
 				82AB00032FC0345000567241 /* RemoteAltServerView.swift */,
 				BFE6073F231AFD2A002B0E8E /* InsetGroupTableViewCell.swift */,
 				BFE60741231B07E6002B0E8E /* SettingsHeaderFooterView.swift */,
@@ -3021,7 +3004,6 @@
 			packageProductDependencies = (
 				D535CEE72BE95D4C00F96119 /* TelemetryClient */,
 				825E55C5302D5A2700392655 /* IDevice */,
-				F42A17C1000000000000001B /* ZIPFoundation */,
 			);
 			productName = AltStore;
 			productReference = BFD2476A2284B9A500981D42 /* AltStore.app */;
@@ -3581,7 +3563,6 @@
 				F42A17C10000000000000014 /* PairingKeychain.swift in Sources */,
 				F42A17C10000000000000016 /* IPAPackage.swift in Sources */,
 				F42A17C10000000000000018 /* CatalogInstaller.swift in Sources */,
-				F42A17C2000000000000000C /* CatalogInstallError.swift in Sources */,
 				F42A17C1000000000000001D /* DeveloperSigning.swift in Sources */,
 				F42A17C10000000000000023 /* AppleProvisioning.swift in Sources */,
 				F42A17C10000000000000025 /* AppLibrary.swift in Sources */,
@@ -3991,12 +3972,6 @@
 				D54058BB2A1D8FE3008CCC58 /* UIColor+AltStore.swift in Sources */,
 				BFE6326C22A86FF300F30809 /* AuthenticationOperation.swift in Sources */,
 				825E55C8302D621900392655 /* OnDeviceClient.swift in Sources */,
-				F42A17C20000000000000002 /* AppleTVConnection.swift in Sources */,
-				F42A17C20000000000000004 /* AppleTVInstall.swift in Sources */,
-				F42A17C20000000000000006 /* AppleTVSettingsView.swift in Sources */,
-				F42A17C20000000000000008 /* CatalogInstallError.swift in Sources */,
-				F42A17C20000000000000009 /* DeviceInstaller.swift in Sources */,
-				F42A17C2000000000000000A /* IPAPackage.swift in Sources */,
 				BFF435D8255CBDAB00DD724F /* ALTApplication+AltStoreApp.swift in Sources */,
 				BF4B78FE24B3D1DB008AB4AC /* SceneDelegate.swift in Sources */,
 				D543C27A3034F7D9009869A6 /* PairDeviceOperation.swift in Sources */,

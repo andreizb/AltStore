@@ -129,11 +129,6 @@ class SettingsViewController: UITableViewController
     override func viewDidLoad()
     {
         super.viewDidLoad()
-
-        self.navigationItem.rightBarButtonItem = UIBarButtonItem(
-            title: NSLocalizedString("Apple TV", comment: "Apple TV settings"),
-            style: .plain, target: self, action: #selector(showAppleTV)
-        )
         
         let nib = UINib(nibName: "SettingsHeaderFooterView", bundle: nil)
         self.prototypeHeaderFooterView = nib.instantiate(withOwner: nil, options: nil)[0] as? SettingsHeaderFooterView
@@ -630,11 +625,6 @@ private extension SettingsViewController
         return (encryptedData, password)
     }
     
-    @objc func showAppleTV()
-    {
-        self.navigationController?.pushViewController(AppleTVSettingsView.makeViewController(), animated: true)
-    }
-
     func showRemoteAltServer()
     {
         let hostingController = RemoteAltServerView.makeViewController()
