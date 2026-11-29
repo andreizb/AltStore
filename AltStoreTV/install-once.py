@@ -26,6 +26,7 @@ RUSTUP_HASHES = {
 }
 UDID = re.compile(r"(?:[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})", re.IGNORECASE)
 BUNDLE_ID = re.compile(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", re.IGNORECASE)
+TEAM_ID = re.compile(r"[A-Z0-9]{10}")
 XCRUN = "/usr/bin/xcrun"
 SECURITY = "/usr/bin/security"
 
@@ -67,8 +68,38 @@ def run(stage, command, *, directory, environment, capture=False, input_data=Non
         return output if capture else None
 
 
+def label(value, fallback):
+    if not isinstance(value, str):
+        return fallback
+    value = "".join(character for character in value if character.isprintable())
+    value = re.sub(r"\S+@\S+", "[account]", value)
+    value = re.sub(r"\b(?:[0-9a-f]{8}-[0-9a-f]{16}|[0-9a-f]{40})\b", "[identifier]", value, flags=re.IGNORECASE)
+    value = re.sub(r"\b[A-Z0-9]{10}\b", "[team]", value)
+    return value.strip()[:100] or fallback
+
+
+def choose(options, prompt, *, confirm=False):
+    if len(options) == 1 and not confirm:
+        return options[0][0]
+    try:
+        with open("/dev/tty", encoding="utf-8") as terminal_input, open("/dev/tty", "w", encoding="utf-8") as terminal:
+            terminal.write(f"\n{prompt}\n")
+            for number, (_, name) in enumerate(options, 1):
+                terminal.write(f"  {number}. {name}\n")
+            terminal.write("Enter a number to continue, or press Return to cancel: ")
+            terminal.flush()
+            answer = terminal_input.readline().strip()
+    except OSError:
+        raise InstallError("A selection is required. Run this command in an interactive Terminal window.") from None
+    if answer.isascii() and answer.isdecimal() and len(answer) <= len(str(len(options))):
+        index = int(answer)
+        if 1 <= index <= len(options):
+            return options[index - 1][0]
+    raise InstallError("No selection confirmed. AltStore was left in place.")
+
+
 def apple_tv(devices, requested):
-    matches = []
+    matches = {}
     for device in devices:
         properties = device.get("properties", {})
         hardware = {**device.get("hardwareProperties", {}), **properties}
@@ -80,51 +111,83 @@ def apple_tv(devices, requested):
             and isinstance(udid, str) and UDID.fullmatch(udid)
             and (requested is None or requested.casefold() == udid.casefold())
         ):
-            matches.append(udid)
-    if len(matches) != 1:
-        raise InstallError("Expected one paired Apple TV. See Xcode Device Hub and pass its hardware UDID with --device.")
-    return matches[0]
+            name = properties.get("name") or device.get("deviceProperties", {}).get("name")
+            matches[udid.upper()] = f'{label(name, "Apple TV")} · device ending {udid[-4:]}'
+    if not matches:
+        raise InstallError("No matching paired Apple TV was found. Check Xcode Device Hub.")
+    return choose(list(matches.items()), "Select the Apple TV to use.")
 
 
-def bundle_for_install(apps, team, requested):
-    altstores = [
+def existing_app(apps, requested):
+    candidates = [
         app for app in apps
         if isinstance(app.get("bundleIdentifier"), str)
         and BUNDLE_ID.fullmatch(app["bundleIdentifier"])
-        and (app.get("name", "").casefold() in {"altstore", "altstoretv", "altstore tv"}
-             or app.get("displayName", "").casefold() in {"altstore", "altstore tv"}
+        and (str(app.get("name") or "").casefold() in {"altstore", "altstoretv", "altstore tv"}
+             or str(app.get("displayName") or "").casefold() in {"altstore", "altstore tv"}
              or app["bundleIdentifier"] == "com.rileytestut.AltStore.TV"
              or app["bundleIdentifier"].casefold().startswith("local.altstore.tv."))
     ]
-    if requested is None and len(altstores) > 1:
-        raise InstallError("Multiple AltStore installations are present. Pass the existing identifier with --bundle-id.")
-    if requested and altstores and all(app["bundleIdentifier"] != requested for app in altstores):
-        raise InstallError("An AltStore install already uses another bundle identifier. Pass the identifier of the existing copy.")
-    bundle = requested or (altstores[0]["bundleIdentifier"] if altstores else f"local.altstore.tv.{team.lower()}")
-    for app in apps:
-        if app.get("bundleIdentifier") != bundle:
-            continue
-        installed_team = app.get("teamIdentifier")
-        if not installed_team and isinstance(app.get("applicationIdentifier"), str):
-            installed_team = app["applicationIdentifier"].partition(".")[0]
-        if installed_team and installed_team != team:
-            raise InstallError("AltStore on this TV uses another signing team. Existing app and data were left in place.")
-    return bundle
+    if requested:
+        existing = next((app for app in apps if app.get("bundleIdentifier") == requested), None)
+        if existing:
+            return existing
+        if candidates:
+            raise InstallError("An existing AltStore uses another bundle identifier. No app was overwritten.")
+        return None
+    if not candidates:
+        return None
+    return choose([(app, label(app["bundleIdentifier"], "AltStore TV")) for app in candidates],
+                  "Select the existing AltStore copy to recover.")
 
 
-def development_identity(team, command):
+def installed_team(app):
+    if app is None:
+        return None
+    team = app.get("teamIdentifier")
+    application_identifier = app.get("applicationIdentifier")
+    prefix = application_identifier.partition(".")[0] if isinstance(application_identifier, str) else None
+    if isinstance(team, str) and TEAM_ID.fullmatch(team):
+        return team
+    return prefix if prefix and TEAM_ID.fullmatch(prefix) else None
+
+
+def development_identities(command):
     identities = command("Reading existing signing identities", [SECURITY, "find-identity", "-v", "-p", "codesigning"], capture=True)
     valid = set(re.findall(rb"\b([A-Fa-f0-9]{40})\b", identities.upper()))
     certificates = command("Reading Apple Development certificates", [SECURITY, "find-certificate", "-a", "-c", "Apple Development", "-p"], capture=True)
+    found = {}
     for pem in re.findall(rb"-----BEGIN CERTIFICATE-----.*?-----END CERTIFICATE-----", certificates, re.DOTALL):
-        certificate = command("Reading certificate identity", ["/usr/bin/openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"], capture=True, input_data=pem)
-        if not re.search(rb"(?:^subject=\s*|,)OU=" + team.encode() + rb"(?:,|\s*$)", certificate):
+        subject = command("Reading certificate identity", ["/usr/bin/openssl", "x509", "-noout", "-subject", "-nameopt", "RFC2253"], capture=True, input_data=pem)
+        team = re.search(rb"(?:^subject=\s*|,)OU=([A-Z0-9]{10})(?:,|\s*$)", subject)
+        if team is None:
             continue
         der = command("Reading certificate fingerprint", ["/usr/bin/openssl", "x509", "-outform", "DER"], capture=True, input_data=pem)
         fingerprint = hashlib.sha1(der).hexdigest().upper().encode()
         if fingerprint in valid:
-            return fingerprint.decode()
-    raise InstallError("No existing usable Apple Development identity for the requested team. Check that team in Xcode Accounts.")
+            common_name = re.search(rb"(?:^subject=\s*|,)CN=((?:\\.|[^,])*)", subject)
+            name = label(common_name[1].decode(errors="replace") if common_name else None, "Apple Development")
+            found[fingerprint.decode()] = (team[1].decode(), name)
+    return found
+
+
+def signing_identity(identities, requested, app):
+    owner = installed_team(app)
+    if owner and requested and requested != owner:
+        raise InstallError("The requested signing team differs from the installed app. No app was overwritten.")
+    team = owner or requested
+    options = [
+        ((certificate_team, fingerprint), f"{name} · certificate ending {fingerprint[-4:]}")
+        for fingerprint, (certificate_team, name) in identities.items()
+        if team is None or certificate_team == team
+    ]
+    if not options:
+        message = ("The installed app's team has no matching Apple Development identity on this Mac. No app was overwritten."
+                   if owner else "No matching Apple Development identity was found. Check Xcode Accounts.")
+        raise InstallError(message)
+    prompt = ("Xcode did not report the installed app’s team. Confirm the original signing identity."
+              if app is not None and owner is None else "Select the intended Apple Development signing identity.")
+    return choose(options, prompt, confirm=app is not None and owner is None)
 
 
 def verify_profile(profile, team, bundle, device, fingerprint, now):
@@ -213,9 +276,10 @@ def install(args, work):
                       args.device)
     list_apps = ["device", "info", "apps", "--device", device]
     apps = device_result("Reading installed apps", "before.json", list_apps)["apps"]
-    bundle = bundle_for_install(apps, args.team, args.bundle_id)
-    identity = development_identity(args.team, command)
-    print(f"Apple TV {device}, AltStore {bundle}, team {args.team}.", flush=True)
+    existing = existing_app(apps, args.bundle_id)
+    team, identity = signing_identity(development_identities(command), args.team, existing)
+    new_identifier = "local.altstore.tv." + hashlib.sha256(team.encode()).hexdigest()[:12]
+    bundle = existing["bundleIdentifier"] if existing else args.bundle_id or new_identifier
     print("Downloading the pinned source and building in temporary storage…", flush=True)
     source = prepare_source(work, environment)
     build_libraries(work, source, environment)
@@ -227,7 +291,7 @@ def install(args, work):
         "-configuration", "Debug", "-destination", f"platform=tvOS,id={device}",
         "-derivedDataPath", str(derived), "-clonedSourcePackagesDirPath", str(work / "SourcePackages"),
         "-disablePackageRepositoryCache", "-onlyUsePackageVersionsFromResolvedFile", "-allowProvisioningUpdates",
-        f"DEVELOPMENT_TEAM={args.team}", f"PRODUCT_BUNDLE_IDENTIFIER={bundle}", f"CODE_SIGN_IDENTITY={identity}",
+        f"DEVELOPMENT_TEAM={team}", f"PRODUCT_BUNDLE_IDENTIFIER={bundle}", f"CODE_SIGN_IDENTITY={identity}",
         "build",
     ])
     app = derived / "Build/Products/Debug-appletvos/AltStoreTV.app"
@@ -238,7 +302,11 @@ def install(args, work):
     profile = plistlib.loads(command("Reading the signed provisioning profile", [
         SECURITY, "cms", "-D", "-i", str(app / "embedded.mobileprovision"),
     ], capture=True))
-    expiry = verify_profile(profile, args.team, bundle, device, identity, datetime.datetime.now(datetime.timezone.utc))
+    expiry = verify_profile(profile, team, bundle, device, identity, datetime.datetime.now(datetime.timezone.utc))
+    if existing and isinstance(existing.get("applicationIdentifier"), str):
+        new_app_identifier = profile["Entitlements"]["application-identifier"]
+        if existing["applicationIdentifier"] != new_app_identifier:
+            raise InstallError("The new profile changes the installed application identity. No app was overwritten.")
     command("Verifying the app signature", ["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)])
     command("Verifying the development certificate", [
         "/usr/bin/codesign", "-d", "--extract-certificates", str(app),
@@ -251,16 +319,16 @@ def install(args, work):
     apps = device_result("Verifying the installed app", "after.json", list_apps)["apps"]
     if not any(item.get("bundleIdentifier") == bundle for item in apps):
         raise InstallError("Installation returned successfully, but Xcode did not list the expected app afterward.")
-    return bundle, expiry
+    return expiry
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--team", required=True, help="Existing Apple Developer Team ID")
+    parser.add_argument("--team", help="Use a particular existing Apple Developer Team ID")
     parser.add_argument("--device", help="Hardware UDID when there is more than one paired Apple TV")
     parser.add_argument("--bundle-id", help="Existing AltStore bundle identifier when discovery is ambiguous")
     args = parser.parse_args()
-    if not re.fullmatch(r"[A-Z0-9]{10}", args.team):
+    if args.team and not TEAM_ID.fullmatch(args.team):
         parser.error("--team must be a 10-character Team ID")
     if args.device and not UDID.fullmatch(args.device):
         parser.error("--device must be the Apple TV hardware UDID")
@@ -273,14 +341,17 @@ def main():
         signal.signal(signum, interrupt)
     try:
         with tempfile.TemporaryDirectory(prefix="altstore-tv-once-", dir="/private/tmp") as temporary:
-            bundle, expiry = install(args, Path(temporary))
+            expiry = install(args, Path(temporary))
     except Interrupted as interrupted:
         print("Interrupted. Temporary installer files were removed.", file=sys.stderr)
         return 128 + interrupted.signum
-    except (InstallError, OSError, ValueError, KeyError) as error:
+    except InstallError as error:
         print(f"AltStore TV install failed. {error}", file=sys.stderr)
         return 1
-    print(f"Verified AltStore TV ({bundle}). Signing profile expires {expiry.astimezone().isoformat(timespec='minutes')}.")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print("AltStore TV install failed. The local build, device, or profile information could not be read.", file=sys.stderr)
+        return 1
+    print(f"Verified AltStore TV. Signing profile expires {expiry.astimezone().isoformat(timespec='minutes')}.")
     print("Temporary installer files removed.")
     return 0
 
