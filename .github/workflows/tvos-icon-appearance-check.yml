@@ -1,0 +1,50 @@
+name: tvOS 27 icon appearance check
+
+on:
+  push:
+    branches: [tvos-icon-appearance-check]
+
+permissions:
+  contents: read
+
+jobs:
+  appearance:
+    runs-on: xcode-27
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build an app with a dark Home Screen icon layer
+        run: |
+          xcodebuild -version
+          xcrun --sdk appletvsimulator --show-sdk-version
+          xcodebuild -quiet -workspace AltStore.xcworkspace -scheme AltStoreTV \
+            -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO build
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
+          mkdir -p "$RUNNER_TEMP/icon-check"
+          xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/icon-check/asset-info.json"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$app/Info.plist"
+      - name: Capture the Home Screen in both appearances
+        run: |
+          xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
+          simulator="$(python3 -c 'import json, sys; print(next(item["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if "tvOS-27" in runtime for item in devices))' < "$RUNNER_TEMP/devices.json")"
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl install "$simulator" "$app"
+          for mode in light dark; do
+            xcrun simctl ui "$simulator" appearance "$mode"
+            xcrun simctl ui "$simulator" appearance
+            sleep 2
+            xcrun simctl io "$simulator" screenshot "$RUNNER_TEMP/icon-check/home-$mode.png"
+          done
+      - name: Save icon and simulator observations
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tvos-icon-appearance
+          path: ${{ runner.temp }}/icon-check
+          retention-days: 1

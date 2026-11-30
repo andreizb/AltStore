@@ -9,6 +9,28 @@
       "idiom": "tv",
       "scale": "2x",
       "filename": "Background-800.png"
+    },
+    {
+      "idiom": "tv",
+      "scale": "1x",
+      "filename": "Background-400-Dark.png",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
+    },
+    {
+      "idiom": "tv",
+      "scale": "2x",
+      "filename": "Background-800-Dark.png",
+      "appearances": [
+        {
+          "appearance": "luminosity",
+          "value": "dark"
+        }
+      ]
     }
   ],
   "info": {
