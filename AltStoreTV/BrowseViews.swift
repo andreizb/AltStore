@@ -218,14 +218,14 @@ struct BrowseView: View {
             let comparison = (lhs.app.developerName ?? "").localizedStandardCompare(rhs.app.developerName ?? "")
             if comparison != .orderedSame { return comparison == .orderedAscending }
         case .latest:
-            let first = lhs.app.versions.compactMap(\.date).max() ?? .distantPast
-            let second = rhs.app.versions.compactMap(\.date).max() ?? .distantPast
+            let first = lhs.app.tvReleases.compactMap(\.date).max() ?? .distantPast
+            let second = rhs.app.tvReleases.compactMap(\.date).max() ?? .distantPast
             if first != second { return first > second }
         }
         let comparison = lhs.app.name.localizedStandardCompare(rhs.app.name)
         if comparison != .orderedSame { return comparison == .orderedAscending }
         if lhs.source.url != rhs.source.url { return lhs.source.url.absoluteString < rhs.source.url.absoluteString }
-        return lhs.index < rhs.index
+        return lhs.app.bundleIdentifier.lowercased() < rhs.app.bundleIdentifier.lowercased()
     }
 
     private struct BrowseControls: View {

@@ -278,7 +278,7 @@ struct AppDetailsView: View {
             if let date = version.date {
                 Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
             }
-            if app.isDeclaredTVApp && !version.isCompatibleWithCurrentTV {
+            if (version.platforms ?? app.platforms)?.supportsTV == true && !version.isCompatibleWithCurrentTV {
                 Text("Incompatible with this version of tvOS").font(.caption).foregroundStyle(.secondary)
             }
             if let notes = version.notes, !notes.isEmpty {
