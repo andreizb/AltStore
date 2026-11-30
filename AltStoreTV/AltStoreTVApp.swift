@@ -173,13 +173,11 @@ private struct CatalogView: View {
                     ProgressView("Loading source")
                 }
                 if let catalog {
-                    let apps = catalog.browsableApps
-                    let matches = apps.indices.filter { apps[$0].matches(query) }
+                    let matches = catalog.browsableApps.filter { $0.matches(query) }
                     if matches.isEmpty {
                         Text(query.isEmpty ? "This source lists no apps for Apple TV." : "No apps match your search.")
                     }
-                    ForEach(matches, id: \.self) { index in
-                        let app = apps[index]
+                    ForEach(matches, id: \.bundleIdentifier) { app in
                         NavigationLink {
                             AppDetailsView(app: app)
                         } label: {
