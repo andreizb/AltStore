@@ -39,9 +39,10 @@ jobs:
               -derivedDataPath build/AltStoreTV CODE_SIGNING_ALLOWED=NO build
           done
           for sdk in appletvos appletvsimulator; do
-            frameworks="build/AltStoreTV/Build/Products/Debug-$sdk/AltStoreTV.app/Frameworks"
-            test -f "$frameworks/OpenSSL.framework/OpenSSL"
-            test -f "$frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
+            app="build/AltStoreTV/Build/Products/Debug-$sdk/AltStoreTV.app"
+            test -f "$app/Frameworks/OpenSSL.framework/OpenSSL"
+            test -f "$app/Frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
+            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:0' "$app/Info.plist")" = DarkAppIcon
           done
       - name: Build the on-device install, update and refresh fixtures
         run: |

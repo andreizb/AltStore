@@ -1,6 +1,7 @@
 import BackgroundTasks
 import Foundation
 import SwiftUI
+import UIKit
 
 @main
 struct AltStoreTVApp: App {
@@ -128,7 +129,9 @@ private struct StoreView: View {
 
     @EnvironmentObject private var library: AppLibrary
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage("savedSources") private var savedSources = Data()
+    @AppStorage("homeScreenIconStyle") private var homeScreenIconStyle = HomeScreenIconStyle.standard
     @AppStorage("backgroundRefresh") private var backgroundRefresh = false
     @AppStorage("backgroundRefreshStatus") private var backgroundRefreshStatus = ""
     @State private var sheet: StoreSheet?
@@ -138,9 +141,19 @@ private struct StoreView: View {
     @State private var reloadID = UUID()
     @State private var tab = Tab.browse
     @StateObject private var catalogs = CatalogLibrary()
+    @StateObject private var homeScreenIcon = HomeScreenIconController()
 
     private var sources: [SavedSource] {
         (try? JSONDecoder().decode([SavedSource].self, from: savedSources)) ?? []
+    }
+
+    private var useDarkHomeScreenIcon: Bool? {
+        guard scenePhase == .active else { return nil }
+        switch homeScreenIconStyle {
+        case .standard: return false
+        case .dark: return true
+        case .system: return colorScheme == .dark
+        }
     }
 
     var body: some View {
@@ -173,6 +186,16 @@ private struct StoreView: View {
                 List {
                     NavigationLink("Apple TV Pairing") { PairingSettingsView() }
                     NavigationLink("Developer Signing") { DeveloperSigningSettingsView() }
+                    Section("Appearance") {
+                        Picker("Home Screen Icon", selection: $homeScreenIconStyle) {
+                            Text("Standard").tag(HomeScreenIconStyle.standard)
+                            Text("Dark").tag(HomeScreenIconStyle.dark)
+                            Text("Follow Apple TV Appearance").tag(HomeScreenIconStyle.system)
+                        }
+                        if let error = homeScreenIcon.errorMessage {
+                            Text(error).foregroundStyle(.secondary)
+                        }
+                    }
                     Section {
                         Toggle("Background Refresh", isOn: $backgroundRefresh)
                         if backgroundRefresh, !backgroundRefreshStatus.isEmpty {
@@ -193,6 +216,9 @@ private struct StoreView: View {
         }
         .tint(StoreColors.accent(for: colorScheme))
         .environmentObject(catalogs)
+        .onChange(of: useDarkHomeScreenIcon, initial: true) { _, useDark in
+            homeScreenIcon.update(useDarkIcon: useDark)
+        }
         .task(id: CatalogLoadID(urls: sources.map(\.url), reloadID: reloadID)) {
             await catalogs.reload(sources)
         }
@@ -277,6 +303,48 @@ private struct StoreView: View {
 
     private func save(_ sources: [SavedSource]) throws {
         savedSources = try JSONEncoder().encode(sources)
+    }
+}
+
+private enum HomeScreenIconStyle: String {
+    case standard, dark, system
+}
+
+@MainActor
+private final class HomeScreenIconController: ObservableObject {
+    @Published private(set) var errorMessage: String?
+    private var useDarkIcon: Bool?
+    private var isChangingIcon = false
+
+    func update(useDarkIcon: Bool?) {
+        self.useDarkIcon = useDarkIcon
+        applyIcon()
+    }
+
+    private func applyIcon() {
+        guard let useDarkIcon, !isChangingIcon else { return }
+        let app = UIApplication.shared
+        let iconName = useDarkIcon ? "DarkAppIcon" : nil
+        guard app.alternateIconName != iconName else {
+            errorMessage = nil
+            return
+        }
+        guard app.supportsAlternateIcons else {
+            errorMessage = String(localized: "This Apple TV can’t change the Home Screen icon.")
+            return
+        }
+
+        isChangingIcon = true
+        Task {
+            do {
+                try await app.setAlternateIconName(iconName)
+                errorMessage = nil
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            isChangingIcon = false
+            if self.useDarkIcon != useDarkIcon { applyIcon() }
+        }
     }
 }
 
