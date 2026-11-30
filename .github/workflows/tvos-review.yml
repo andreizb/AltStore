@@ -1,0 +1,65 @@
+name: tvOS review checks
+
+on:
+  push:
+    branches: [tvos-upstream-review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  catalogs:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test Classic source catalogs
+        run: |
+          swiftc -swift-version 5 -parse-as-library \
+            AltStoreTV/SourceCatalog.swift AltStoreTV/StoreLink.swift \
+            AltStoreTV/SmokeTest/CatalogChecks.swift -o "$RUNNER_TEMP/catalog-checks"
+          "$RUNNER_TEMP/catalog-checks"
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scheme: AltStoreTV
+            platform: tvOS
+          - scheme: AltStoreTV
+            platform: tvOS Simulator
+          - scheme: AltStore
+            platform: iOS
+          - scheme: AltServer
+            platform: macOS
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Verify checked-in Pods
+        run: cmp Podfile.lock Pods/Manifest.lock
+      - name: Build without a signing identity
+        env:
+          SCHEME: ${{ matrix.scheme }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -o pipefail
+          xcodebuild -workspace AltStore.xcworkspace -scheme "$SCHEME" \
+            -destination "generic/platform=$PLATFORM" -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO OTHER_CFLAGS='$(inherited) -Wno-implicit-int-conversion-on-negation' build
+      - name: Verify the Apple TV app has its icon and has no iOS extensions
+        if: matrix.platform == 'tvOS'
+        run: |
+          app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvos/AltStoreTV.app"
+          test -f "$app/Assets.car"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon' "$app/Info.plist"
+          test ! -d "$app/PlugIns"

@@ -1,0 +1,18 @@
+{
+  "images": [
+    {
+      "idiom": "tv",
+      "scale": "1x",
+      "filename": "Foreground-400.png"
+    },
+    {
+      "idiom": "tv",
+      "scale": "2x",
+      "filename": "Foreground-800.png"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}
