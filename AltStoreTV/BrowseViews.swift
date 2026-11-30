@@ -8,7 +8,7 @@ final class CatalogLibrary: ObservableObject {
     @Published private(set) var loading = false
     private var generation = UUID()
 
-    func reload(_ sources: [SavedSource]) async {
+    func reload(_ sources: [SavedSource], ignoringCache: Bool) async {
         let generation = UUID()
         self.generation = generation
         let urls = Set(sources.map(\.url))
@@ -20,7 +20,7 @@ final class CatalogLibrary: ObservableObject {
         await withTaskGroup(of: (URL, Result<SourceCatalog, Error>).self) { group in
             for url in urls {
                 group.addTask {
-                    do { return (url, .success(try await SourceCatalog.fetch(from: url))) }
+                    do { return (url, .success(try await SourceCatalog.fetch(from: url, ignoringCache: ignoringCache))) }
                     catch { return (url, .failure(error)) }
                 }
             }
@@ -48,7 +48,7 @@ final class CatalogLibrary: ObservableObject {
 
 private struct CatalogEntryID: Hashable {
     let source: URL
-    let index: Int
+    let bundleIdentifier: String
 }
 
 struct BrowseAppRoute: Hashable {
@@ -69,6 +69,11 @@ struct BrowseAppDestination: View {
             ProgressView("Looking up app")
         } else if matches.count == 1, let source = matches.first, let app = app(in: source) {
             AppDetailsView(app: app)
+        } else if matches.isEmpty && sources.contains(where: {
+            (route.sourceURL == nil || route.sourceURL == $0.url) && catalogs.failures[$0.url] != nil
+        }) {
+            ContentUnavailableView("Could Not Load App", systemImage: "exclamationmark.triangle",
+                                   description: Text("Return to Browse to retry the source."))
         } else if matches.isEmpty {
             ContentUnavailableView("App Unavailable", systemImage: "app.dashed",
                                    description: Text("Add an AltStore source that lists this app for Apple TV."))
@@ -81,7 +86,7 @@ struct BrowseAppDestination: View {
     }
 
     private func app(in source: SavedSource) -> SourceCatalog.App? {
-        catalogs.loaded[source.url]?.apps.first {
+        catalogs.loaded[source.url]?.browsableApps.first {
             $0.bundleIdentifier.caseInsensitiveCompare(route.bundleIdentifier) == .orderedSame
         }
     }
@@ -93,10 +98,9 @@ struct BrowseView: View {
     }
 
     private struct Entry: Identifiable {
-        let index: Int
         let app: SourceCatalog.App
         let source: SavedSource
-        var id: CatalogEntryID { CatalogEntryID(source: source.url, index: index) }
+        var id: CatalogEntryID { CatalogEntryID(source: source.url, bundleIdentifier: app.bundleIdentifier.lowercased()) }
     }
 
     @EnvironmentObject private var catalogs: CatalogLibrary
@@ -111,8 +115,8 @@ struct BrowseView: View {
 
     private var entries: [Entry] {
         sources.flatMap { source in
-            (catalogs.loaded[source.url]?.apps ?? []).enumerated().map {
-                Entry(index: $0.offset, app: $0.element, source: source)
+            (catalogs.loaded[source.url]?.browsableApps ?? []).map {
+                Entry(app: $0, source: source)
             }
         }
     }
@@ -171,7 +175,7 @@ struct BrowseView: View {
                                                    description: Text("Try a different search or category."))
                         } else if catalogs.failures.isEmpty {
                             ContentUnavailableView("No Apps", systemImage: "square.grid.2x2",
-                                                   description: Text("Your sources have no apps yet."))
+                                                   description: Text("Your sources list no apps for Apple TV."))
                         }
                     }
                     ForEach(sources) { source in
@@ -263,39 +267,48 @@ struct BrowseView: View {
 }
 
 struct NewsView: View {
-    private struct Article: Identifiable {
-        let index: Int
-        let news: SourceCatalog.NewsItem
-        let source: SavedSource
-        var id: CatalogEntryID { CatalogEntryID(source: source.url, index: index) }
-    }
-
     @EnvironmentObject private var catalogs: CatalogLibrary
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let sources: [SavedSource]
-
-    private var articles: [Article] {
-        sources.flatMap { source in
-            (catalogs.loaded[source.url]?.news ?? []).enumerated().map {
-                Article(index: $0.offset, news: $0.element, source: source)
-            }
-        }
-        .sorted { ($0.news.date ?? .distantPast) > ($1.news.date ?? .distantPast) }
-    }
+    let reload: () -> Void
+    let addSource: () -> Void
 
     var body: some View {
-        let articles = articles
+        let state = CatalogNews(sources: sources, catalogs: catalogs.loaded, failures: catalogs.failures, loading: catalogs.loading)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 26) {
-                if catalogs.loading { ProgressView("Loading news") }
-                if articles.isEmpty && !catalogs.loading {
-                    ContentUnavailableView("No News", systemImage: "newspaper",
-                                           description: Text("Announcements from your sources appear here."))
+                if !sources.isEmpty {
+                    Button("Reload Sources", systemImage: "arrow.clockwise", action: reload)
+                        .disabled(state.isLoading)
+                }
+                if sources.isEmpty {
+                    ContentUnavailableView {
+                        Label("Add a Source", systemImage: "newspaper")
+                    } description: {
+                        Text("Add a source that publishes news for Apple TV.")
+                    } actions: {
+                        Button("Add Source", action: addSource).buttonStyle(.borderedProminent)
+                    }
+                } else if state.isLoading {
+                    ProgressView("Loading news")
+                } else if state.showsEmptyState {
+                    ContentUnavailableView("No Apple TV News", systemImage: "newspaper",
+                                           description: Text("Your sources have no announcements for Apple TV."))
                         .padding(.vertical, 60)
+                }
+                if !state.failedSources.isEmpty || !state.sourcesWithInvalidNews.isEmpty {
+                    ForEach(state.failedSources) { source in
+                        if let error = catalogs.failures[source.url] {
+                            Label("\(source.name): \(error)", systemImage: "exclamationmark.triangle")
+                        }
+                    }
+                    ForEach(state.sourcesWithInvalidNews) { source in
+                        Label("\(source.name) returned unreadable news.", systemImage: "exclamationmark.triangle")
+                    }
                 }
                 let columns = Array(repeating: GridItem(.flexible(), spacing: 26), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2)
                 LazyVGrid(columns: columns, alignment: .leading, spacing: 26) {
-                    ForEach(articles) { article in
+                    ForEach(state.articles) { article in
                         NavigationLink {
                             articleDetails(article)
                         } label: {
@@ -313,7 +326,7 @@ struct NewsView: View {
         .background(StoreCanvas())
     }
 
-    private func articleDetails(_ article: Article) -> some View {
+    private func articleDetails(_ article: CatalogNews.Article) -> some View {
         List {
             if let image = article.news.imageURL, image.scheme?.lowercased() == "https" {
                 CatalogScreenshot(url: image).frame(height: 270)
@@ -321,7 +334,7 @@ struct NewsView: View {
             Text(article.source.name).foregroundStyle(.secondary)
             if let date = article.news.date { Text(date, style: .date).foregroundStyle(.secondary) }
             if let caption = article.news.caption { Text(caption) }
-            if let app = catalogs.loaded[article.source.url]?.apps.first(where: { $0.bundleIdentifier == article.news.appID }) {
+            if let appID = article.news.appID, let app = catalogs.loaded[article.source.url]?.tvApp(withIdentifier: appID) {
                 NavigationLink {
                     AppDetailsView(app: app)
                 } label: {

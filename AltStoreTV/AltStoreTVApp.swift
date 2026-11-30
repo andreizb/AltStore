@@ -8,13 +8,6 @@ struct AltStoreTVApp: App {
     }
 }
 
-struct SavedSource: Codable, Identifiable, Sendable {
-    let name: String
-    let url: URL
-
-    var id: URL { url }
-}
-
 private struct StoreView: View {
     private enum Tab: Hashable { case browse, news, sources }
 
@@ -35,6 +28,7 @@ private struct StoreView: View {
     @State private var query = ""
     @State private var category: String?
     @State private var reloadID = UUID()
+    @State private var lastReloadID: UUID?
     @State private var tab = Tab.browse
     @StateObject private var catalogs = CatalogLibrary()
 
@@ -54,7 +48,7 @@ private struct StoreView: View {
             .tabItem { Label("Browse", systemImage: "square.grid.2x2") }
             .tag(Tab.browse)
             NavigationStack {
-                NewsView(sources: sources)
+                NewsView(sources: sources, reload: { reloadID = UUID() }, addSource: showAddSource)
             }
             .tabItem { Label("News", systemImage: "newspaper") }
             .tag(Tab.news)
@@ -67,7 +61,9 @@ private struct StoreView: View {
         .tint(StoreColors.accent(for: colorScheme))
         .environmentObject(catalogs)
         .task(id: CatalogLoadID(urls: sources.map(\.url), reloadID: reloadID)) {
-            await catalogs.reload(sources)
+            let ignoringCache = lastReloadID != nil && lastReloadID != reloadID
+            lastReloadID = reloadID
+            await catalogs.reload(sources, ignoringCache: ignoringCache)
         }
         .sheet(item: $sheet) { destination in
             switch destination {
@@ -95,7 +91,7 @@ private struct StoreView: View {
             }
             ForEach(sources) { source in
                 NavigationLink {
-                    CatalogView(source: source) {
+                    CatalogView(source: source, reload: { reloadID = UUID() }) {
                         try save(sources.filter { $0.id != source.id })
                         catalogs.remove(source.url)
                     }
@@ -151,14 +147,14 @@ private struct StoreView: View {
 private struct CatalogView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var catalogs: CatalogLibrary
-    @State private var catalog: SourceCatalog?
     @State private var errorMessage: String?
-    @State private var loadID = UUID()
-    @State private var loading = true
     @State private var confirmingRemoval = false
     @State private var query = ""
     let source: SavedSource
+    let reload: () -> Void
     let remove: () throws -> Void
+
+    private var catalog: SourceCatalog? { catalogs.loaded[source.url] }
 
     var body: some View {
         List {
@@ -173,16 +169,17 @@ private struct CatalogView: View {
             }
             Section("Apps") {
                 TextField("Search this source", text: $query)
-                if loading {
+                if catalogs.loading {
                     ProgressView("Loading source")
                 }
                 if let catalog {
-                    let matches = catalog.apps.indices.filter { catalog.apps[$0].matches(query) }
+                    let apps = catalog.browsableApps
+                    let matches = apps.indices.filter { apps[$0].matches(query) }
                     if matches.isEmpty {
-                        Text(query.isEmpty ? "This source has no apps." : "No apps match your search.")
+                        Text(query.isEmpty ? "This source lists no apps for Apple TV." : "No apps match your search.")
                     }
                     ForEach(matches, id: \.self) { index in
-                        let app = catalog.apps[index]
+                        let app = apps[index]
                         NavigationLink {
                             AppDetailsView(app: app)
                         } label: {
@@ -190,37 +187,16 @@ private struct CatalogView: View {
                         }
                     }
                 }
-                if let errorMessage {
+                if let errorMessage = errorMessage ?? catalogs.failures[source.url] {
                     Text(errorMessage).foregroundStyle(.secondary)
                 }
             }
             Section("Source") {
-                Button("Reload Source") {
-                    loading = true
-                    loadID = UUID()
-                }
-                .disabled(loading)
+                Button("Reload Sources", action: reload).disabled(catalogs.loading)
                 Button("Remove Source", role: .destructive) { confirmingRemoval = true }
             }
         }
         .navigationTitle(catalog?.name ?? source.name)
-        .task(id: loadID) {
-            catalog = catalogs.loaded[source.url]
-            loading = true
-            errorMessage = nil
-            do {
-                let updated = try await SourceCatalog.fetch(from: source.url)
-                try Task.checkCancellation()
-                catalog = updated
-                catalogs.store(updated, for: source.url)
-            } catch {
-                guard !Task.isCancelled else { return }
-                errorMessage = error is DecodingError
-                    ? String(localized: "This URL did not return a valid AltStore source.")
-                    : error.localizedDescription
-            }
-            loading = false
-        }
         .alert("Remove Source?", isPresented: $confirmingRemoval) {
             Button("Remove", role: .destructive) {
                 do {
@@ -282,10 +258,13 @@ struct AppDetailsView: View {
                     }
                 }
             }
-            if !app.versions.isEmpty {
+            if !app.isDeclaredTVApp {
+                Section("Compatibility") { Text("This source does not declare Apple TV support for this app.") }
+            }
+            if !app.tvReleases.isEmpty {
                 Section("Versions") {
-                    ForEach(app.versions.indices, id: \.self) { index in
-                        releaseDetails(app.versions[index])
+                    ForEach(app.tvReleases.indices, id: \.self) { index in
+                        releaseDetails(app.tvReleases[index])
                     }
                 }
             }
@@ -299,7 +278,7 @@ struct AppDetailsView: View {
             if let date = version.date {
                 Text(date.formatted(date: .abbreviated, time: .omitted)).font(.caption).foregroundStyle(.secondary)
             }
-            if !version.isCompatibleWithCurrentTV {
+            if app.isDeclaredTVApp && !version.isCompatibleWithCurrentTV {
                 Text("Incompatible with this version of tvOS").font(.caption).foregroundStyle(.secondary)
             }
             if let notes = version.notes, !notes.isEmpty {

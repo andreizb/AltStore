@@ -1,0 +1,66 @@
+{
+  "name": "Catalog Test",
+  "apps": [
+    {
+      "name": "TV Demo",
+      "bundleIdentifier": "example.demo",
+      "platforms": ["tvOS"],
+      "versions": [
+        {"version": "1.1", "platform": "iOS", "downloadURL": "https://catalog.example/phone.ipa"},
+        {"version": "1.0", "minOSVersion": "17.4", "downloadURL": "https://catalog.example/tv.ipa"}
+      ]
+    },
+    {
+      "name": "Phone Demo",
+      "bundleIdentifier": "example.phone",
+      "platform": "iOS",
+      "version": "1.0"
+    },
+    {
+      "name": "Legacy App",
+      "bundleIdentifier": "example.legacy",
+      "version": "1.0"
+    }
+  ],
+  "news": [
+    {
+      "identifier": "tv-announcement",
+      "localizedTitles": {"en": "Apple TV Announcement"},
+      "localizedCaptions": {"en": "This announcement applies to tvOS."},
+      "date": "2026-11-30T14:00:00.123Z",
+      "platforms": ["iOS", "tvOS"]
+    },
+    {
+      "identifier": "tv-demo",
+      "title": "TV Demo Released",
+      "date": "2026-11-27",
+      "appID": "example.demo"
+    },
+    {
+      "identifier": "phone-demo",
+      "title": "Phone Demo Released",
+      "appID": "example.phone"
+    },
+    {
+      "identifier": "phone-release-tv-app",
+      "title": "iPhone Release for TV Demo",
+      "platform": "iOS",
+      "appID": "example.demo"
+    },
+    {
+      "identifier": "legacy-app-news",
+      "title": "Unknown app platform",
+      "appID": "example.legacy"
+    },
+    {
+      "identifier": "unscoped",
+      "title": "Unscoped announcement"
+    },
+    {
+      "identifier": "missing-app",
+      "title": "Announcement for a different source",
+      "appID": "example.other"
+    },
+    {"identifier": "broken", "title": 17}
+  ]
+}

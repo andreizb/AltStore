@@ -5,6 +5,8 @@ struct CatalogChecks {
     static func main() throws {
         try checkReleases()
         try checkRecommendations()
+        try checkNews()
+        if CommandLine.arguments.count == 2 { try inspectFeed(at: CommandLine.arguments[1]) }
         checkClassicLinks()
         print("Passed Classic catalog, recommendations and link checks.")
     }
@@ -69,6 +71,47 @@ struct CatalogChecks {
         let directory = try JSONDecoder().decode(SourceDirectory.self, from: data)
         precondition(directory.recommendations.map(\.identifier) == ["recommended"])
         precondition(directory.recommendations.map { $0.url.absoluteString } == ["https://catalog.example/source.json"])
+    }
+
+    private static func checkNews() throws {
+        let url = URL(fileURLWithPath: "AltStoreTV/SmokeTest/Fixtures/News.json")
+        let catalog = try JSONDecoder().decode(SourceCatalog.self, from: Data(contentsOf: url))
+        precondition(catalog.news.count == 7 && catalog.hasInvalidNews, "One malformed article must not erase its siblings.")
+        precondition(catalog.tvNews.map(\.identifier) == ["tv-announcement", "tv-demo"])
+        precondition(catalog.tvNews.allSatisfy { $0.date != nil }, "Classic timestamp and date-only articles remain ordered.")
+        precondition(catalog.tvNews[0].title == "Apple TV Announcement" && catalog.tvNews[0].caption != nil)
+        precondition(catalog.browsableApps.map(\.bundleIdentifier) == ["example.demo", "example.legacy"])
+        precondition(catalog.apps.first?.tvReleases.map(\.version) == ["1.0"])
+        precondition(catalog.tvApp(withIdentifier: "EXAMPLE.DEMO") != nil)
+        precondition(catalog.tvApp(withIdentifier: "example.legacy") == nil)
+
+        let source = SavedSource(name: "Fixture", url: URL(string: "https://catalog.example/source.json")!)
+        let other = SavedSource(name: "Other", url: URL(string: "https://other.example/source.json")!)
+        let loading = CatalogNews(sources: [source], catalogs: [:], failures: [:], loading: false)
+        precondition(loading.isLoading && !loading.showsEmptyState)
+        let result = CatalogNews(sources: [source], catalogs: [source.url: catalog, other.url: catalog],
+                                 failures: [source.url: "Reload failed"], loading: false)
+        precondition(result.articles.map(\.news.identifier) == ["tv-announcement", "tv-demo"])
+        precondition(result.articles.allSatisfy { $0.id.sourceURL == source.url })
+        precondition(result.failedSources.map(\.url) == [source.url])
+        precondition(result.sourcesWithInvalidNews.map(\.url) == [source.url])
+        precondition(!result.showsEmptyState)
+
+        let empty = try JSONDecoder().decode(SourceCatalog.self, from: Data(#"{"name":"Empty","apps":[],"news":[]}"#.utf8))
+        let emptyState = CatalogNews(sources: [source], catalogs: [source.url: empty], failures: [:], loading: false)
+        precondition(emptyState.showsEmptyState && empty.tvNews.isEmpty && !empty.hasInvalidNews)
+
+        let malformed = try JSONDecoder().decode(SourceCatalog.self, from: Data(#"{"name":"Malformed","news":"not a list"}"#.utf8))
+        let malformedState = CatalogNews(sources: [source], catalogs: [source.url: malformed], failures: [:], loading: false)
+        precondition(!malformedState.showsEmptyState && malformedState.sourcesWithInvalidNews.count == 1)
+        let failed = CatalogNews(sources: [source], catalogs: [:], failures: [source.url: "Network failure"], loading: false)
+        precondition(!failed.showsEmptyState && !failed.isLoading && failed.failedSources.count == 1)
+    }
+
+    private static func inspectFeed(at path: String) throws {
+        let data = try Data(contentsOf: URL(fileURLWithPath: path))
+        let catalog = try JSONDecoder().decode(SourceCatalog.self, from: data)
+        print("Public feed: \(catalog.apps.count) apps, \(catalog.news.count) decoded articles, \(catalog.tvNews.count) tvOS articles.")
     }
 
     private static func checkClassicLinks() {

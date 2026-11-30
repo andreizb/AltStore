@@ -22,9 +22,16 @@ jobs:
       - name: Test Classic source catalogs
         run: |
           swiftc -swift-version 5 -parse-as-library \
+            AltStoreCore/Extensions/KeyedDecodingContainer+LocalizedValues.swift \
             AltStoreTV/SourceCatalog.swift AltStoreTV/StoreLink.swift \
             AltStoreTV/SmokeTest/CatalogChecks.swift -o "$RUNNER_TEMP/catalog-checks"
           "$RUNNER_TEMP/catalog-checks"
+      - name: Inspect the public Classic feed
+        continue-on-error: true
+        run: |
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --max-time 20 --output "$RUNNER_TEMP/classic-source.json" https://apps.altstore.io/
+          "$RUNNER_TEMP/catalog-checks" "$RUNNER_TEMP/classic-source.json"
 
   build:
     strategy:
@@ -63,3 +70,19 @@ jobs:
           test -f "$app/Assets.car"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon' "$app/Info.plist"
           test ! -d "$app/PlugIns"
+      - name: Launch on a tvOS simulator when available
+        if: matrix.platform == 'tvOS Simulator'
+        run: |
+          simulator="$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((item["udid"] for runtime, items in devices.items() if ".tvOS-" in runtime for item in items), ""))
+          ')"
+          if [[ -z "$simulator" ]]; then
+            echo "::notice::This runner has no available Apple TV simulator device."
+            exit 0
+          fi
+          xcrun simctl boot "$simulator"
+          xcrun simctl bootstatus "$simulator" -b
+          xcrun simctl install "$simulator" "$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
+          xcrun simctl launch "$simulator" com.rileytestut.AltStore.TV

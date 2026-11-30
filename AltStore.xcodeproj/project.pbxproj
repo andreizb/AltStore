@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		F42A17C1000000000000003A /* KeyedDecodingContainer+LocalizedValues.swift in Sources */ = {isa = PBXBuildFile; fileRef = D56842A82C62A1A800FB1AB4 /* KeyedDecodingContainer+LocalizedValues.swift */; };
 		F42A17C10000000000000038 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000037 /* Assets.xcassets */; };
 		F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000003 /* AltStoreTVApp.swift */; };
 		F42A17C10000000000000002 /* SourceCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = F42A17C10000000000000004 /* SourceCatalog.swift */; };
@@ -3496,6 +3497,7 @@
 			files = (
 				F42A17C10000000000000001 /* AltStoreTVApp.swift in Sources */,
 				F42A17C10000000000000002 /* SourceCatalog.swift in Sources */,
+				F42A17C1000000000000003A /* KeyedDecodingContainer+LocalizedValues.swift in Sources */,
 				F42A17C1000000000000002F /* BrowseViews.swift in Sources */,
 				F42A17C10000000000000033 /* StoreLink.swift in Sources */,
 				F42A17C10000000000000035 /* SourceViews.swift in Sources */,

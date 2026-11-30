@@ -11,6 +11,7 @@ struct AddSourceView: View {
     @State private var request: URL?
     @State private var preview: Preview?
     @State private var errorMessage: String?
+    @FocusState private var addSourceFocused: Bool
     let save: (SavedSource, SourceCatalog) throws -> Void
 
     init(address: String, save: @escaping (SavedSource, SourceCatalog) throws -> Void) {
@@ -45,8 +46,9 @@ struct AddSourceView: View {
                             Text(description).foregroundStyle(.secondary).lineLimit(4)
                         }
                         Button("Add Source", systemImage: "plus", action: { addSource(preview) })
+                            .focused($addSourceFocused)
                     }
-                    let apps = preview.catalog.apps
+                    let apps = preview.catalog.browsableApps
                     if !apps.isEmpty {
                         Section("\(apps.count) Apps") {
                             ForEach(apps.prefix(5).indices, id: \.self) { index in
@@ -62,6 +64,9 @@ struct AddSourceView: View {
         .onChange(of: address) { _, _ in
             preview = nil
             errorMessage = nil
+        }
+        .onChange(of: preview != nil) { _, ready in
+            if ready { addSourceFocused = true }
         }
         .task(id: request) {
             guard let request else { return }

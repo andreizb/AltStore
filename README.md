@@ -61,6 +61,22 @@ AltStore and AltServer are both fairly straightforward to compile and run if you
 5. **(AltStore only)** Change the value for `ALTServerID` in the Info.plist to your AltServer's serverID. This is embedded by AltServer during installation to help AltStore distinguish between multiple AltServers on the same network, and you can find this by using a Bonjour browsing application and noting the serverID advertised by AltServer. This isn't strictly necessary, because if AltStore can't find the AltServer with the embedded serverID it still falls back to trying another AltServer. However, this will help in cases where there are multiple AltServers running (plus the error messages are more helpful).
 6. Build + run app! 🎉
 
+## Apple TV catalog preview
+
+The `AltStoreTV` scheme provides Browse, News, and Sources on Apple TV. Build it from the workspace for a tvOS device or simulator. The catalog target has no iOS widget extension. This layout covers the catalog changes for [Apple TV support](https://github.com/altstoreio/AltStore/issues/1037) and avoids packaging the iOS extension reported in [#1700](https://github.com/altstoreio/AltStore/issues/1700).
+
+News shows announcements that declare tvOS or refer to a tvOS app in the same source. The Classic source format does not currently require platform metadata. The preview recognizes optional `platforms` arrays or a `platform` string on apps, releases, and news, with `tvOS` as the Apple TV value. Release declarations take precedence over app declarations. Legacy apps without platform information remain browsable and their detail page explains that support is unverified.
+
+Add a source over HTTPS, preview its apps, and use **Reload Sources** to fetch a fresh copy. News reports fetch failures and unreadable articles while keeping the last successfully loaded content for that session. The public AltStore Classic feed inspected on November 30, 2026 contained 18 articles and six apps. None declared tvOS, so an empty result for Apple TV is expected for that feed. [Public Classic feed](https://apps.altstore.io/)
+
+### Check on an Apple TV
+
+1. In Xcode choose `AltStoreTV`, pair a test Apple TV, and run the target with a legitimate development identity for that device. Confirm that the AltStore icon appears and the Browse, News, and Sources tabs open.
+2. Use a test HTTPS source based on [the News fixture](AltStoreTV/SmokeTest/Fixtures/News.json). Replace the sample URLs with a tvOS demo you are authorized to distribute and a separate phone-only test entry. Confirm that Browse excludes the phone entry, search finds the demo, and the detail page lists its tvOS release.
+3. Use the Siri Remote to preview and add the source, open the demo details, move between News cards, and go back. Confirm that focus returns to a visible control and that only the two TV announcements appear.
+4. Reload with the test host unavailable. Confirm the error appears alongside the previous articles. Restore the host, reload, and then try a genuinely empty feed. Confirm that the empty state appears only after a successful fetch without eligible news.
+5. For a later installation proposal, use a code-signed tvOS demo and matching Apple-issued profile on a paired device. Install and launch it through Xcode, update it under the same team and bundle identifier, and confirm its local data survives. Verify expiry and renewal separately. The catalog target does not install, sign, renew, or authenticate Apple Accounts.
+
 ## Licensing
 
 Due to the licensing of some dependencies used by AltStore, I have no choice but to distribute AltStore under the **AGPLv3 license**. That being said, my goal for AltStore is for it to be an open source project *anyone* can use without restrictions, so I explicitly give permission for anyone to use, modify, and distribute all *my* original code for this project in any form, with or without attribution, without fear of legal consequences (dependencies remain under their original licenses, however).

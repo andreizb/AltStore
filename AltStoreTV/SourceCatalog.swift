@@ -12,6 +12,25 @@ struct SourceCatalog: Decodable, Sendable {
     let headerURL: URL?
     let featuredApps: [String]
     let news: [NewsItem]
+    let hasInvalidNews: Bool
+
+    /// Articles with explicit tvOS scope or a link to a tvOS app in this source.
+    var tvNews: [NewsItem] {
+        news.filter { item in
+            if let platforms = item.platforms { return platforms.supportsTV }
+            guard let appID = item.appID else { return false }
+            return tvApp(withIdentifier: appID) != nil
+        }
+    }
+
+    func tvApp(withIdentifier identifier: String) -> App? {
+        apps.first { $0.isDeclaredTVApp && $0.bundleIdentifier.caseInsensitiveCompare(identifier) == .orderedSame }
+    }
+
+    var browsableApps: [App] {
+        var identifiers = Set<String>()
+        return apps.filter { $0.isBrowsableOnTV && identifiers.insert($0.bundleIdentifier.lowercased()).inserted }
+    }
 
     private enum CodingKeys: String, CodingKey {
         case name, apps, subtitle, description, iconURL, headerURL, featuredApps, news
@@ -26,16 +45,29 @@ struct SourceCatalog: Decodable, Sendable {
         iconURL = try? container.decode(URL.self, forKey: .iconURL)
         headerURL = try? container.decode(URL.self, forKey: .headerURL)
         featuredApps = (try? container.decode([String].self, forKey: .featuredApps)) ?? []
-        news = (try? container.decode([NewsItem].self, forKey: .news)) ?? []
+        do {
+            let entries = try container.decodeIfPresent([NewsEntry].self, forKey: .news) ?? []
+            news = entries.compactMap(\.item)
+            hasInvalidNews = entries.count != news.count
+        } catch {
+            news = []
+            hasInvalidNews = true
+        }
     }
 
-    static func fetch(from url: URL, session: URLSession = .shared) async throws -> SourceCatalog {
-        try await fetchPayload(from: url, session: session)
+    static func fetch(from url: URL, session: URLSession = .shared, ignoringCache: Bool = false) async throws -> SourceCatalog {
+        do {
+            return try await fetchPayload(from: url, session: session, ignoringCache: ignoringCache)
+        } catch is DecodingError {
+            throw SourceError.invalidCatalog
+        }
     }
 
-    fileprivate static func fetchPayload<Payload: Decodable>(from url: URL, session: URLSession) async throws -> Payload {
+    fileprivate static func fetchPayload<Payload: Decodable>(from url: URL, session: URLSession, ignoringCache: Bool = false) async throws -> Payload {
         guard isHTTPSAddress(url) else { throw SourceError.invalidURL }
-        let (data, response) = try await session.data(from: url)
+        var request = URLRequest(url: url)
+        if ignoringCache { request.cachePolicy = .reloadIgnoringLocalCacheData }
+        let (data, response) = try await session.data(for: request)
         guard let response = response as? HTTPURLResponse,
               (200..<300).contains(response.statusCode), let address = response.url, isHTTPSAddress(address)
         else { throw SourceError.invalidResponse }
@@ -79,12 +111,26 @@ struct SourceCatalog: Decodable, Sendable {
         let category: String?
         let screenshots: [URL]
         let permissions: Permissions?
+        let platforms: Platforms?
+
+        var tvReleases: [Version] {
+            versions.filter { ($0.platforms ?? platforms)?.supportsTV != false }
+        }
+
+        var isDeclaredTVApp: Bool {
+            versions.isEmpty ? platforms?.supportsTV == true :
+                versions.contains { ($0.platforms ?? platforms)?.supportsTV == true }
+        }
+
+        var isBrowsableOnTV: Bool {
+            versions.isEmpty ? platforms?.supportsTV != false : !tvReleases.isEmpty
+        }
 
         private enum CodingKeys: String, CodingKey {
             case name, bundleIdentifier, developerName, localizedDescription, iconURL, versions
             case subtitle, category, screenshots, screenshotURLs, appPermissions
             case version, downloadURL, sha256, versionDate, versionDescription
-            case minOSVersion, maxOSVersion
+            case minOSVersion, maxOSVersion, platform, platforms
         }
 
         init(from decoder: Decoder) throws {
@@ -99,6 +145,7 @@ struct SourceCatalog: Decodable, Sendable {
             screenshots = (try? container.decode(ScreenshotList.self, forKey: .screenshots))?.urls ??
                 (try? container.decode([URL].self, forKey: .screenshotURLs)) ?? []
             permissions = try? container.decode(Permissions.self, forKey: .appPermissions)
+            platforms = Platforms.decode(container, plural: .platforms, singular: .platform)
 
             if let releases = try container.decodeIfPresent([Version].self, forKey: .versions) {
                 versions = releases
@@ -132,15 +179,16 @@ struct SourceCatalog: Decodable, Sendable {
         let buildVersion: String?
         let minOSVersion: String?
         let maxOSVersion: String?
+        let platforms: Platforms?
 
         private enum CodingKeys: String, CodingKey {
-            case version, downloadURL, sha256, date, buildVersion, minOSVersion, maxOSVersion
+            case version, downloadURL, sha256, date, buildVersion, minOSVersion, maxOSVersion, platform, platforms
             case notes = "localizedDescription"
         }
 
         init(
             version: String, downloadURL: URL?, sha256: String?, date: Date? = nil, notes: String? = nil,
-            buildVersion: String? = nil, minOSVersion: String? = nil, maxOSVersion: String? = nil
+            buildVersion: String? = nil, minOSVersion: String? = nil, maxOSVersion: String? = nil, platforms: Platforms? = nil
         ) {
             self.version = version
             self.downloadURL = downloadURL
@@ -150,6 +198,7 @@ struct SourceCatalog: Decodable, Sendable {
             self.buildVersion = buildVersion
             self.minOSVersion = minOSVersion
             self.maxOSVersion = maxOSVersion
+            self.platforms = platforms
         }
 
         init(from decoder: Decoder) throws {
@@ -160,7 +209,21 @@ struct SourceCatalog: Decodable, Sendable {
                       date: values.catalogDate(forKey: .date), notes: try? values.decode(String.self, forKey: .notes),
                       buildVersion: try? values.decode(String.self, forKey: .buildVersion),
                       minOSVersion: try? values.decode(String.self, forKey: .minOSVersion),
-                      maxOSVersion: try? values.decode(String.self, forKey: .maxOSVersion))
+                      maxOSVersion: try? values.decode(String.self, forKey: .maxOSVersion),
+                      platforms: Platforms.decode(values, plural: .platforms, singular: .platform))
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var values = encoder.container(keyedBy: CodingKeys.self)
+            try values.encode(version, forKey: .version)
+            try values.encodeIfPresent(downloadURL, forKey: .downloadURL)
+            try values.encodeIfPresent(sha256, forKey: .sha256)
+            try values.encodeIfPresent(date, forKey: .date)
+            try values.encodeIfPresent(notes, forKey: .notes)
+            try values.encodeIfPresent(buildVersion, forKey: .buildVersion)
+            try values.encodeIfPresent(minOSVersion, forKey: .minOSVersion)
+            try values.encodeIfPresent(maxOSVersion, forKey: .maxOSVersion)
+            try values.encodeIfPresent(platforms?.names, forKey: .platforms)
         }
 
         var isCompatibleWithCurrentTV: Bool {
@@ -196,24 +259,57 @@ struct SourceCatalog: Decodable, Sendable {
         }
     }
 
+    struct Platforms: Equatable, Sendable {
+        let names: [String]
+
+        var supportsTV: Bool {
+            names.contains { ["tvos", "appletv", "appletvos"].contains($0.trimmingCharacters(in: .whitespaces).lowercased()) }
+        }
+
+        static func decode<Key>(_ container: KeyedDecodingContainer<Key>, plural: Key, singular: Key) -> Self? {
+            if let values = try? container.decode([String].self, forKey: plural) { return Self(names: values) }
+            if let value = try? container.decode(String.self, forKey: singular) { return Self(names: [value]) }
+            return nil
+        }
+    }
+
+    private struct NewsEntry: Decodable {
+        let item: NewsItem?
+
+        init(from decoder: Decoder) {
+            item = try? NewsItem(from: decoder)
+        }
+    }
+
     struct NewsItem: Decodable, Sendable {
+        let identifier: String?
         let title: String
         let caption: String?
         let date: Date?
         let imageURL: URL?
         let appID: String?
         let url: URL?
+        let platforms: Platforms?
 
-        private enum CodingKeys: String, CodingKey { case title, caption, date, imageURL, appID, url }
+        private enum CodingKeys: String, CodingKey {
+            case identifier, title, caption, date, imageURL, appID, url
+            case localizedTitles, localizedCaptions, platform, platforms
+        }
 
         init(from decoder: Decoder) throws {
             let values = try decoder.container(keyedBy: CodingKeys.self)
-            title = try values.decode(String.self, forKey: .title)
-            caption = try? values.decode(String.self, forKey: .caption)
+            identifier = try? values.decode(String.self, forKey: .identifier)
+            if let localized = values.catalogLocalizedString(forKey: .localizedTitles, defaultKey: .title) {
+                title = localized
+            } else {
+                title = try values.decode(String.self, forKey: .title)
+            }
+            caption = values.catalogLocalizedString(forKey: .localizedCaptions, defaultKey: .caption)
             date = values.catalogDate(forKey: .date)
             imageURL = try? values.decode(URL.self, forKey: .imageURL)
             appID = try? values.decode(String.self, forKey: .appID)
             url = try? values.decode(URL.self, forKey: .url)
+            platforms = Platforms.decode(values, plural: .platforms, singular: .platform)
         }
     }
 
@@ -256,7 +352,7 @@ struct SourceCatalog: Decodable, Sendable {
 
         init(from decoder: Decoder) throws {
             if let groups = try? decoder.container(keyedBy: MetadataKey.self) {
-                urls = ["tvOS", "tvos", "appleTV", "iphone", "ipad"].compactMap { name in
+                urls = ["tvOS", "tvos", "appleTV", "appletv"].compactMap { name in
                     try? groups.decode([Screenshot].self, forKey: MetadataKey(stringValue: name))
                 }.flatMap { $0.map(\.url) }
             } else {
@@ -277,6 +373,52 @@ struct SourceCatalog: Decodable, Sendable {
                 url = try decoder.container(keyedBy: CodingKeys.self).decode(URL.self, forKey: .imageURL)
             }
         }
+    }
+}
+
+struct SavedSource: Codable, Identifiable, Sendable {
+    let name: String
+    let url: URL
+
+    var id: URL { url }
+}
+
+struct CatalogNews {
+    struct Article: Identifiable {
+        struct ID: Hashable {
+            let sourceURL: URL
+            let identifier: String?
+            let fallbackIndex: Int?
+        }
+
+        let id: ID
+        let news: SourceCatalog.NewsItem
+        let source: SavedSource
+    }
+
+    let articles: [Article]
+    let failedSources: [SavedSource]
+    let sourcesWithInvalidNews: [SavedSource]
+    let isLoading: Bool
+
+    var showsEmptyState: Bool {
+        articles.isEmpty && !isLoading && failedSources.isEmpty && sourcesWithInvalidNews.isEmpty
+    }
+
+    init(sources: [SavedSource], catalogs: [URL: SourceCatalog], failures: [URL: String], loading: Bool) {
+        let entries = sources.flatMap { source -> [Article] in
+            var identifiers = Set<String>()
+            return (catalogs[source.url]?.tvNews ?? []).enumerated().compactMap { index, news in
+                if let identifier = news.identifier, !identifiers.insert(identifier).inserted { return nil }
+                let id = Article.ID(sourceURL: source.url, identifier: news.identifier,
+                                    fallbackIndex: news.identifier == nil ? index : nil)
+                return Article(id: id, news: news, source: source)
+            }
+        }
+        articles = entries.sorted { ($0.news.date ?? .distantPast) > ($1.news.date ?? .distantPast) }
+        failedSources = sources.filter { failures[$0.url] != nil }
+        sourcesWithInvalidNews = sources.filter { catalogs[$0.url]?.hasInvalidNews == true }
+        isLoading = loading || sources.contains { catalogs[$0.url] == nil && failures[$0.url] == nil }
     }
 }
 
@@ -319,11 +461,22 @@ struct SourceDirectory: Decodable, Sendable {
 }
 
 private extension KeyedDecodingContainer {
+    func catalogLocalizedString(forKey key: Key, defaultKey: Key) -> String? {
+        if let localized = try? decodeLocalizedValue(String.self, forKey: key) { return localized }
+        if let original = try? decode(String.self, forKey: defaultKey) { return original }
+        let translations = try? decode([String: String].self, forKey: key)
+        return translations?.keys.sorted().first.flatMap { translations?[$0] }
+    }
+
     func catalogDate(forKey key: Key) -> Date? {
         if let string = try? decode(String.self, forKey: key) {
             let formatter = ISO8601DateFormatter()
             if let date = formatter.date(from: string) { return date }
             formatter.formatOptions.insert(.withFractionalSeconds)
+            if let date = formatter.date(from: string) { return date }
+            guard string.count == 10 else { return nil }
+            formatter.formatOptions = [.withFullDate]
+            formatter.timeZone = TimeZone(secondsFromGMT: 0)
             return formatter.date(from: string)
         }
         return try? decode(Date.self, forKey: key)
@@ -333,11 +486,14 @@ private extension KeyedDecodingContainer {
 enum SourceError: LocalizedError {
     case invalidURL
     case invalidResponse
+    case invalidCatalog
 
     var errorDescription: String? {
         switch self {
         case .invalidURL:
             return NSLocalizedString("Enter an HTTPS source URL.", comment: "Invalid AltStore source address")
+        case .invalidCatalog:
+            return NSLocalizedString("This URL did not return a valid AltStore source.", comment: "Unreadable AltStore catalog")
         case .invalidResponse:
             return NSLocalizedString("The server did not return a source over HTTPS.", comment: "Invalid AltStore source server response")
         }
