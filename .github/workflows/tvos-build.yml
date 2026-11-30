@@ -42,7 +42,11 @@ jobs:
             app="build/AltStoreTV/Build/Products/Debug-$sdk/AltStoreTV.app"
             test -f "$app/Frameworks/OpenSSL.framework/OpenSSL"
             test -f "$app/Frameworks/AltStoreTVSigning.framework/AltStoreTVSigning"
-            test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:0' "$app/Info.plist")" = DarkAppIcon
+            alternate_icon="$(
+              /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:DarkAppIcon:CFBundleIconName' "$app/Info.plist" 2>/dev/null ||
+              /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:0' "$app/Info.plist"
+            )"
+            test "$alternate_icon" = DarkAppIcon
           done
       - name: Build the on-device install, update and refresh fixtures
         run: |
