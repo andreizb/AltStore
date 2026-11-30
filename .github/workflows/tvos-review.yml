@@ -34,6 +34,7 @@ jobs:
           "$RUNNER_TEMP/catalog-checks" "$RUNNER_TEMP/classic-source.json"
 
   build:
+    name: Build ${{ matrix.scheme }} (${{ matrix.label || matrix.platform }})
     strategy:
       fail-fast: false
       matrix:
@@ -46,42 +47,21 @@ jobs:
             platform: iOS
           - scheme: AltServer
             platform: macOS
+          - scheme: AltServer
+            platform: macOS
+            label: macOS, upstream baseline
+            repository: altstoreio/AltStore
+            ref: 96adc5d8eac21b862b3f4d773e56e58f0a7e86e6
     runs-on: macos-26
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          repository: ${{ matrix.repository || github.repository }}
+          ref: ${{ matrix.ref || github.sha }}
           submodules: recursive
           persist-credentials: false
       - name: Verify checked-in Pods
         run: cmp Podfile.lock Pods/Manifest.lock
-      - name: Link the pinned OpenSSL framework in the AltServer check
-        if: matrix.platform == 'macOS'
-        run: |
-          # Xcode links ldid and CAltSign independently when producing
-          # AltSign-Dynamic. Use the existing macOS OpenSSL slice for their
-          # symbols without scheduling another copy of the XCFramework.
-          python3 - <<'PY'
-          import json
-          from pathlib import Path
-
-          manifest = Path("Dependencies/AltSign/Package.swift")
-          framework = manifest.resolve().parent / "Dependencies/OpenSSL/Frameworks/OpenSSL.xcframework/macos-arm64_x86_64"
-          assert (framework / "OpenSSL.framework/OpenSSL").is_file()
-          flags = json.dumps(["-F", str(framework), "-framework", "OpenSSL"])
-          rule = f".unsafeFlags({flags}, .when(platforms: [.macOS]))"
-          source = manifest.read_text()
-          start = source.index('name: "ldid",')
-          end = source.index('name: "CAltCrypto",', start)
-          ldid = source[start:end]
-          old = '                .unsafeFlags(["-w"])\n            ]'
-          assert ldid.count(old) == 1
-          ldid = ldid.replace(old, old + f",\n            linkerSettings: [{rule}]")
-          source = source[:start] + ldid + source[end:]
-          last = '.linkedFramework("Security"),'
-          assert source.count(last) == 1
-          source = source.replace(last, last + f"\n                {rule},")
-          manifest.write_text(source)
-          PY
       - name: Build without a signing identity
         env:
           SCHEME: ${{ matrix.scheme }}
@@ -99,9 +79,11 @@ jobs:
           from pathlib import Path
 
           log = Path(os.environ["RUNNER_TEMP"]) / "xcode-build.log"
-          errors = dict.fromkeys(line.strip() for line in log.read_text(errors="replace").splitlines()
+          lines = log.read_text(errors="replace").splitlines()
+          errors = dict.fromkeys(line.strip() for line in lines
                                  if "error:" in line or "Undefined symbols" in line or line.startswith("ld:"))
-          for error in list(errors)[:20]:
+          symbols = dict.fromkeys(line.strip() for line in lines if line.strip().endswith('", referenced from:'))
+          for error in [*list(errors)[:12], *list(symbols)[:6]]:
               print("::error title=Xcode build::" + error.replace("%", "%25"))
           PY
             exit 1
