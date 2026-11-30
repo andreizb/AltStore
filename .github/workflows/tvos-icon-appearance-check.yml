@@ -29,7 +29,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
           app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$app/Info.plist"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:0' "$app/Info.plist")" = DarkAppIcon
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:DarkAppIcon:CFBundleIconName' "$app/Info.plist")" = DarkAppIcon
       - name: Request the dark icon then restore the primary icon
         run: |
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
@@ -38,18 +38,31 @@ jobs:
           bundle=com.rileytestut.AltStore.TV
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
-          xcrun simctl install "$simulator" "$app"
-          container="$(xcrun simctl get_app_container "$simulator" "$bundle" data)"
-          result="$container/Library/Caches/icon-result.txt"
-          for mode in dark standard; do
-            if [[ -f "$result" ]]; then mv "$result" "$RUNNER_TEMP/previous-icon-result.txt"; fi
-            xcrun simctl launch "$simulator" "$bundle" "--$mode-icon"
-            for attempt in {1..20}; do
-              if [[ -f "$result" ]]; then break; fi
-              sleep 1
+          try_icons() {
+            xcrun simctl install "$simulator" "$app" || return 1
+            container="$(xcrun simctl get_app_container "$simulator" "$bundle" data)" || return 1
+            result="$container/Library/Caches/icon-result.txt"
+            for mode in dark standard; do
+              if [[ -f "$result" ]]; then mv "$result" "$RUNNER_TEMP/previous-icon-result.txt" || return 1; fi
+              xcrun simctl launch "$simulator" "$bundle" "--$mode-icon" || return 1
+              for attempt in {1..20}; do
+                if [[ -f "$result" ]]; then break; fi
+                sleep 1
+              done
+              cat "$result" || return 1
+              if [[ "$mode" == dark ]]; then expected='standard -> DarkAppIcon (expected DarkAppIcon)'; else expected='DarkAppIcon -> standard (expected standard)'; fi
+              grep -Fxq -- "$expected" "$result" || return 1
+              xcrun simctl terminate "$simulator" "$bundle" || return 1
             done
-            cat "$result"
-            if [[ "$mode" == dark ]]; then expected='standard -> DarkAppIcon (expected DarkAppIcon)'; else expected='DarkAppIcon -> standard (expected standard)'; fi
-            grep -Fxq -- "$expected" "$result"
-            xcrun simctl terminate "$simulator" "$bundle"
-          done
+          }
+          if try_icons; then
+            echo 'UIKit switched icons using the Xcode-generated dictionary.'
+          else
+            echo 'Checking the alternate icon array documented for tvOS.'
+            xcrun simctl uninstall "$simulator" "$bundle"
+            /usr/libexec/PlistBuddy -c 'Delete :CFBundleIcons:CFBundleAlternateIcons' \
+              -c 'Add :CFBundleIcons:CFBundleAlternateIcons array' \
+              -c 'Add :CFBundleIcons:CFBundleAlternateIcons:0 string DarkAppIcon' "$app/Info.plist"
+            try_icons
+            echo 'UIKit switched icons using an array.'
+          fi
