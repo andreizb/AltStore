@@ -1,10 +1,40 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 @main
 struct AltStoreTVApp: App {
     var body: some Scene {
-        WindowGroup { StoreView() }
+        WindowGroup { IconCheckView() }
+    }
+}
+
+private struct IconCheckView: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var didRequest = false
+
+    var body: some View {
+        Text("Home Screen Icon Check")
+            .task(id: scenePhase) {
+                guard scenePhase == .active, !didRequest else { return }
+                didRequest = true
+                let url = URL.cachesDirectory.appending(path: "icon-result.txt")
+                let requested = ProcessInfo.processInfo.arguments.contains("--dark-icon") ? "DarkAppIcon" : nil
+                let app = UIApplication.shared
+                do {
+                    guard app.supportsAlternateIcons else {
+                        try "Simulator reports alternate icons are unavailable.".write(to: url, atomically: true, encoding: .utf8)
+                        return
+                    }
+                    let previous = app.alternateIconName ?? "standard"
+                    try await app.setAlternateIconName(requested)
+                    let current = app.alternateIconName ?? "standard"
+                    let expected = requested ?? "standard"
+                    try "\(previous) -> \(current) (expected \(expected))".write(to: url, atomically: true, encoding: .utf8)
+                } catch {
+                    try? error.localizedDescription.write(to: url, atomically: true, encoding: .utf8)
+                }
+            }
     }
 }
 

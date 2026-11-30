@@ -1,4 +1,4 @@
-name: tvOS 27 icon appearance check
+name: tvOS alternate icon check
 
 on:
   push:
@@ -7,16 +7,20 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: tvos-icon-appearance-check
+  cancel-in-progress: true
+
 jobs:
   appearance:
-    runs-on: xcode-27
-    timeout-minutes: 10
+    runs-on: macos-26
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Build an app with a dark Home Screen icon layer
+      - name: Build the app with the black alternate icon
         run: |
           xcodebuild -version
           xcrun --sdk appletvsimulator --show-sdk-version
@@ -24,27 +28,28 @@ jobs:
             -destination 'generic/platform=tvOS Simulator' -derivedDataPath "$RUNNER_TEMP/DerivedData" \
             CODE_SIGNING_ALLOWED=NO build
           app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
-          mkdir -p "$RUNNER_TEMP/icon-check"
-          xcrun assetutil --info "$app/Assets.car" > "$RUNNER_TEMP/icon-check/asset-info.json"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIcons' "$app/Info.plist"
-      - name: Capture the Home Screen in both appearances
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundleAlternateIcons:0' "$app/Info.plist")" = DarkAppIcon
+      - name: Request the dark icon then restore the primary icon
         run: |
           xcrun simctl list devices available -j > "$RUNNER_TEMP/devices.json"
-          simulator="$(python3 -c 'import json, sys; print(next(item["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if "tvOS-27" in runtime for item in devices))' < "$RUNNER_TEMP/devices.json")"
+          simulator="$(python3 -c 'import json, sys; print(next(item["udid"] for runtime, devices in json.load(sys.stdin)["devices"].items() if "tvOS-" in runtime for item in devices))' < "$RUNNER_TEMP/devices.json")"
           app="$RUNNER_TEMP/DerivedData/Build/Products/Debug-appletvsimulator/AltStoreTV.app"
+          bundle=com.rileytestut.AltStore.TV
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
           xcrun simctl install "$simulator" "$app"
-          for mode in light dark; do
-            xcrun simctl ui "$simulator" appearance "$mode"
-            xcrun simctl ui "$simulator" appearance
-            sleep 2
-            xcrun simctl io "$simulator" screenshot "$RUNNER_TEMP/icon-check/home-$mode.png"
+          container="$(xcrun simctl get_app_container "$simulator" "$bundle" data)"
+          result="$container/Library/Caches/icon-result.txt"
+          for mode in dark standard; do
+            if [[ -f "$result" ]]; then mv "$result" "$RUNNER_TEMP/previous-icon-result.txt"; fi
+            xcrun simctl launch "$simulator" "$bundle" "--$mode-icon"
+            for attempt in {1..20}; do
+              if [[ -f "$result" ]]; then break; fi
+              sleep 1
+            done
+            cat "$result"
+            if [[ "$mode" == dark ]]; then expected='standard -> DarkAppIcon (expected DarkAppIcon)'; else expected='DarkAppIcon -> standard (expected standard)'; fi
+            grep -Fxq -- "$expected" "$result"
+            xcrun simctl terminate "$simulator" "$bundle"
           done
-      - name: Save icon and simulator observations
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: tvos-icon-appearance
-          path: ${{ runner.temp }}/icon-check
-          retention-days: 1
