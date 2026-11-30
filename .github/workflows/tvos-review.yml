@@ -54,22 +54,32 @@ jobs:
           persist-credentials: false
       - name: Verify checked-in Pods
         run: cmp Podfile.lock Pods/Manifest.lock
-      - name: Declare the pinned OpenSSL dependency for the AltServer check
+      - name: Link the pinned OpenSSL framework in the AltServer check
         if: matrix.platform == 'macOS'
         run: |
-          # The pinned AltSign package lists OpenSSL in its product but does not
-          # link it to each intermediate framework when built with Xcode 26.6.
-          # Keep this test-only manifest change separate from the tvOS target.
+          # Xcode links ldid and CAltSign independently when producing
+          # AltSign-Dynamic. Use the existing macOS OpenSSL slice for their
+          # symbols without scheduling another copy of the XCFramework.
           python3 - <<'PY'
+          import json
           from pathlib import Path
 
           manifest = Path("Dependencies/AltSign/Package.swift")
+          framework = manifest.resolve().parent / "Dependencies/OpenSSL/Frameworks/OpenSSL.xcframework/macos-arm64_x86_64"
+          assert (framework / "OpenSSL.framework/OpenSSL").is_file()
+          flags = json.dumps(["-F", str(framework), "-framework", "OpenSSL"])
+          rule = f".unsafeFlags({flags}, .when(platforms: [.macOS]))"
           source = manifest.read_text()
-          for dependencies in ('["ldid-core"]', '["AltCrypto", "ldid"]'):
-              old = f"dependencies: {dependencies},"
-              assert source.count(old) == 1, old
-              addition = '.target(name: "OpenSSL", condition: .when(platforms: [.macOS]))'
-              source = source.replace(old, f"dependencies: {dependencies[:-1]}, {addition}],")
+          start = source.index('name: "ldid",')
+          end = source.index('name: "CAltCrypto",', start)
+          ldid = source[start:end]
+          old = '                .unsafeFlags(["-w"])\n            ]'
+          assert ldid.count(old) == 1
+          ldid = ldid.replace(old, old + f",\n            linkerSettings: [{rule}]")
+          source = source[:start] + ldid + source[end:]
+          last = '.linkedFramework("Security"),'
+          assert source.count(last) == 1
+          source = source.replace(last, last + f"\n                {rule},")
           manifest.write_text(source)
           PY
       - name: Build without a signing identity
