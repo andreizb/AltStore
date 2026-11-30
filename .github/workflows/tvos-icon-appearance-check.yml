@@ -44,15 +44,17 @@ jobs:
             result="$container/Library/Caches/icon-result.txt"
             for mode in dark standard; do
               if [[ -f "$result" ]]; then mv "$result" "$RUNNER_TEMP/previous-icon-result.txt" || return 1; fi
-              xcrun simctl launch "$simulator" "$bundle" "--$mode-icon" || return 1
-              for attempt in {1..20}; do
+              console="$RUNNER_TEMP/$mode-icon-console.log"
+              xcrun simctl launch --console "$simulator" "$bundle" "--$mode-icon" > "$console" 2>&1 &
+              for attempt in {1..25}; do
                 if [[ -f "$result" ]]; then break; fi
                 sleep 1
               done
+              xcrun simctl terminate "$simulator" "$bundle" || true
+              cat "$console"
               cat "$result" || return 1
               if [[ "$mode" == dark ]]; then expected='standard -> DarkAppIcon (expected DarkAppIcon)'; else expected='DarkAppIcon -> standard (expected standard)'; fi
               grep -Fxq -- "$expected" "$result" || return 1
-              xcrun simctl terminate "$simulator" "$bundle" || return 1
             done
           }
           if try_icons; then

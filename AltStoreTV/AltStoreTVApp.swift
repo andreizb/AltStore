@@ -10,29 +10,41 @@ struct AltStoreTVApp: App {
 }
 
 private struct IconCheckView: View {
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var didRequest = false
-
     var body: some View {
         Text("Home Screen Icon Check")
-            .task(id: scenePhase) {
-                guard scenePhase == .active, !didRequest else { return }
-                didRequest = true
-                let url = URL.cachesDirectory.appending(path: "icon-result.txt")
+            .task {
+                let directory = URL(fileURLWithPath: NSHomeDirectory()).appending(path: "Library/Caches")
+                let url = directory.appending(path: "icon-result.txt")
+                func report(_ message: String) {
+                    print("Icon check: \(message)")
+                    do {
+                        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                        try message.write(to: url, atomically: true, encoding: .utf8)
+                    } catch {
+                        print("Icon check output error: \(error)")
+                    }
+                }
                 let requested = ProcessInfo.processInfo.arguments.contains("--dark-icon") ? "DarkAppIcon" : nil
                 let app = UIApplication.shared
                 do {
+                    for _ in 0..<40 where app.applicationState != .active {
+                        try await Task.sleep(for: .milliseconds(250))
+                    }
+                    guard app.applicationState == .active else {
+                        report("The app did not become active.")
+                        return
+                    }
                     guard app.supportsAlternateIcons else {
-                        try "Simulator reports alternate icons are unavailable.".write(to: url, atomically: true, encoding: .utf8)
+                        report("Simulator reports alternate icons are unavailable.")
                         return
                     }
                     let previous = app.alternateIconName ?? "standard"
                     try await app.setAlternateIconName(requested)
                     let current = app.alternateIconName ?? "standard"
                     let expected = requested ?? "standard"
-                    try "\(previous) -> \(current) (expected \(expected))".write(to: url, atomically: true, encoding: .utf8)
+                    report("\(previous) -> \(current) (expected \(expected))")
                 } catch {
-                    try? error.localizedDescription.write(to: url, atomically: true, encoding: .utf8)
+                    report("\(error)")
                 }
             }
     }
